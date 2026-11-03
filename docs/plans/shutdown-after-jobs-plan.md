@@ -1,6 +1,9 @@
 # Plan: Shut Down After Background Jobs Finish
 
-Status: **proposed**, not implemented. Came out of moving `old` to prod on
+Status: **partly implemented**. Item 1 covers map work only (#204, 2026-11-03),
+matched by process name rather than unit state, and it keeps the idle marker
+instead of resetting it. World backups and prune are still open (see
+[todo.md](../todo.md)). Item 2 option a is done. Came out of moving `old` to prod on
 2026-09-24 ([moving-worlds.md](../moving-worlds.md)).
 
 ## Problem
