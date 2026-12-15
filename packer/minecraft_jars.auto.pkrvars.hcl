@@ -85,4 +85,9 @@ minecraft_jars = [
     url     = "https://piston-data.mojang.com/v1/objects/33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c/server.jar"
     sha256  = "d052f14d7a173734fba553711e5b570162e2f2a313267ee31a21b975a679be64"
   },
+  {
+    version = "26.4"
+    url     = "https://piston-data.mojang.com/v1/objects/61082a6d523bb729ae1e775a0c3c74bdee576c27/server.jar"
+    sha256  = "1b7108022d738aa558ae4834cc361f9fc0082f63b9d4962f21b191866e62465d"
+  }
 ]
