@@ -430,6 +430,28 @@ func TestDownloadJar(t *testing.T) {
 		}
 	})
 
+	t.Run("jar is world-readable", func(t *testing.T) {
+		// Downloaded as root, the jar must still be readable by the minecraft
+		// user that runs the server (os.CreateTemp makes files 0600).
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte("jar"))
+		}))
+		defer server.Close()
+
+		dir := t.TempDir()
+		if err := DownloadJar("1.20.1", server.URL, dir, ""); err != nil {
+			t.Fatalf("DownloadJar failed: %v", err)
+		}
+
+		info, err := os.Stat(filepath.Join(dir, "minecraft_server_1.20.1.jar"))
+		if err != nil {
+			t.Fatalf("Downloaded jar not found: %v", err)
+		}
+		if mode := info.Mode().Perm(); mode != 0o644 {
+			t.Errorf("jar mode = %o, want 644", mode)
+		}
+	})
+
 	t.Run("checksum mismatch", func(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Write([]byte("actual content"))

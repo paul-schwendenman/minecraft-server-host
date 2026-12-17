@@ -18,7 +18,9 @@ sudo apt-get install -y -qq \
 if ! command -v aws >/dev/null 2>&1; then
   echo "[*] Installing AWS CLI v2 with GPG verification"
 
-  TMPDIR=$(mktemp -d)
+  # /tmp is RAM-backed tmpfs on 26.04 (~half of RAM on t3.micro): too small
+  # for the unpacked CLI, so unpack on disk instead.
+  TMPDIR=$(mktemp -d -p /var/tmp)
   cd "$TMPDIR"
 
   # Fetch the CLI package and signature
@@ -80,7 +82,8 @@ if [[ ! -x "${UNMINED_DIR}/unmined-cli" ]]; then
   sudo rm -rf "${UNMINED_DIR}"
   sudo mkdir -p "${UNMINED_DIR}"
 
-  TMPDIR=$(mktemp -d)
+  # On disk, not /tmp (tmpfs): see the AWS CLI note above.
+  TMPDIR=$(mktemp -d -p /var/tmp)
   wget -q -O "${TMPDIR}/unmined-cli.tgz" "${UNMINED_URL}"
   echo "${UNMINED_SHA256}  ${TMPDIR}/unmined-cli.tgz" | sha256sum -c -
   tar -xzf "${TMPDIR}/unmined-cli.tgz" -C "${TMPDIR}"
