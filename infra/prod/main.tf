@@ -89,7 +89,7 @@ module "mc_stack" {
   ssh_cidr_blocks = [
     "104.230.245.46/32",
   ]
-  world_version     = "26.3"
+  world_version     = "26.4"
   availability_zone = "us-east-2c"
 
   iam_instance_profile = module.ec2_role.instance_profile_name
