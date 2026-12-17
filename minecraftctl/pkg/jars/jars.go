@@ -156,6 +156,13 @@ func DownloadJar(version, url, jarsDir string, expectedSHA256 string) error {
 		log.Info().Str("version", version).Msg("checksum verified")
 	}
 
+	// os.CreateTemp makes the file 0600; when run as root (the jars dir is
+	// root-owned) the minecraft user couldn't read the jar and the server
+	// would fail with "Unable to access jarfile server.jar".
+	if err := os.Chmod(tmpPath, 0o644); err != nil {
+		return fmt.Errorf("failed to set jar permissions: %w", err)
+	}
+
 	// Move temporary file to final location
 	if err := os.Rename(tmpPath, jarPath); err != nil {
 		return fmt.Errorf("failed to move jar to final location: %w", err)
