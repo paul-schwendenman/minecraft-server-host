@@ -158,6 +158,18 @@ Exit codes, so scripts can tell the outcomes apart:
 
 `world start` and `world restart` refuse while a different world is running, since both would use the same ports; use `world switch` instead.
 
+### Chunk Statistics
+
+```bash
+# Chunks per dimension bucketed by play time (InhabitedTime), with sizes
+minecraftctl world chunks <world-name>
+
+# One dimension, as JSON
+minecraftctl world chunks <world-name> --dimension nether --json
+```
+
+`world chunks` is read-only. It reads every region file in the dimension and groups chunks by how long players have spent near them (`0`, `<1m`, `1-5m`, `5-30m`, `30m-2h`, `2h-10h`, `>=10h`), showing each bucket's chunk count, share of chunks and on-disk size. Chunks that can't be read (corrupt, or LZ4-compressed) are counted as unreadable. Use it to judge how much space pruning rarely visited chunks would save.
+
 ### Build Maps
 
 ```bash

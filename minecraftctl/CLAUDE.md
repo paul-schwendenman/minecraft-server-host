@@ -25,7 +25,7 @@ Uses [Cobra](https://github.com/spf13/cobra) for commands. Entry point: `cmd/min
 
 | Command | File | Description |
 |---------|------|-------------|
-| `world` | `cmd/minecraftctl/world.go`, `world_switch.go` | list, info, create, register, upgrade, switch, status, start, stop, restart, enable, disable, logs, backup |
+| `world` | `cmd/minecraftctl/world.go`, `world_switch.go`, `world_chunks.go` | list, info, create, register, upgrade, switch, chunks, status, start, stop, restart, enable, disable, logs, backup |
 | `map` | `cmd/minecraftctl/map.go` | build (now, status, start, stop, enable, disable, logs), preview, manifest, index, clean, config, backup |
 | `jar` | `cmd/minecraftctl/jar.go` | list, download, verify, info |
 | `status` | `cmd/minecraftctl/status.go` | Server status like the web UI: running world, version, active players, EC2 public IP |
@@ -41,6 +41,7 @@ The CLI includes systemd service management commands for controlling Minecraft s
 - `world status|start|stop|restart|enable|disable <world>` - Control `minecraft@<world>.service`
 - `world switch <world>` - Stop the running world and start another (`pkg/worlds/switch.go`); distinct exit codes per outcome. `start`/`restart` refuse while another world runs
 - `world create <world> --version <v> [--dry-run]` - Create a world dir; `worlds.PlanCreateWorld` lists the steps (dirs, symlink, files, chown, timers) and `--dry-run` prints them without running them
+- `world chunks <world> [--dimension overworld|nether|end] [--json]` - Read-only: scan region files and bucket chunks by InhabitedTime (count, %, size), plus region count and unreadable chunks (`pkg/chunks`)
 - `world logs <world>` - View logs via journalctl (`-f` to follow, `-n` for lines)
 - `world backup status|start|stop|enable|disable|logs <world>` - Control `minecraft-world-backup@<world>`
 
@@ -71,6 +72,7 @@ The CLI includes systemd service management commands for controlling Minecraft s
 | `pkg/status` | Server list ping (via go-mc) and EC2 metadata public IP |
 | `pkg/config` | Global config via Viper |
 | `pkg/nbt` | NBT level.dat reader |
+| `pkg/chunks` | Anvil region (.mca/.mcc) reader: per-chunk InhabitedTime, size, timestamp; dimension dir lookup (`DimensionDir`/`RegionDir`, used by `pkg/maps`); InhabitedTime buckets. `chunkstest` writes synthetic regions for tests |
 | `pkg/systemd` | Systemctl/journalctl wrapper functions |
 | `pkg/backup` | Restic backup management (list, create, restore, prune, key rotation) |
 | `pkg/doctor` | `doctor` checks; everything external goes through an injectable `Env` |
