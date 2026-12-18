@@ -1,0 +1,20 @@
+[Unit]
+Description=Minecraft Server %i console input
+# Started by minecraft@%i.service (Requires=), never on its own. BindsTo:
+# stop along with the world however it stops, including on its own after a
+# `stop` typed at the console. A socket left listening would start the world
+# again on the next write to the FIFO.
+BindsTo=minecraft@%i.service
+
+[Socket]
+# The server's stdin. systemd holds the FIFO open, so java never reads EOF and
+# writers can come and go; each write of under 4 KB arrives whole. Group
+# minecraft can write commands; `minecraftctl console` and the ExecStop script
+# use it.
+ListenFIFO=/run/minecraft/%i.stdin
+SocketUser=minecraft
+SocketGroup=minecraft
+SocketMode=0660
+DirectoryMode=0755
+RemoveOnStop=true
+Service=minecraft@%i.service

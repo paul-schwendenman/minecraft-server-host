@@ -2,6 +2,9 @@
 Description=Minecraft Server %i
 After=network-online.target
 Wants=network-online.target
+# stdin comes from minecraft@%i.socket (a FIFO); see StandardInput= below.
+Requires=minecraft@%i.socket
+After=minecraft@%i.socket
 # End crash loops: after 5 starts in 10 min the unit goes `failed`, so
 # autoshutdown sees no running world and powers off. Counts every start
 # (manual, world switch), and a world crashing 2+ min after each start
@@ -22,17 +25,25 @@ ProtectHome=true
 NoNewPrivileges=true
 SuccessExitStatus=143
 
+# Console commands written to /run/minecraft/%i.stdin reach the server as if
+# typed at its console. Output has to be set explicitly: with stdin from a
+# socket it would default to the socket too.
+Sockets=minecraft@%i.socket
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+
 # Make server.properties' RCON settings match minecraft.env before every start.
 # /etc/minecraft.env is root-only, so the sync reads RCON_* from the environment
 # EnvironmentFile= exported above. "-": a failed sync must not block the world starting.
 ExecStartPre=-/usr/local/bin/minecraftctl config sync %i --dry-run=false
 ExecStart=/usr/bin/java -Xms1536M -Xmx1536M -jar server.jar nogui
 ExecReload=/usr/local/bin/minecraftctl rcon send "reload"
-# "-": a broken RCON mustn't fail the stop. systemd then sends SIGTERM and the
-# JVM shutdown hook saves the world (exit 143, covered by SuccessExitStatus).
-ExecStop=-/usr/local/bin/minecraftctl rcon send "say SERVER SHUTTING DOWN. Saving map..."
-ExecStop=-/usr/local/bin/minecraftctl rcon send "save-all"
-ExecStop=-/usr/local/bin/minecraftctl rcon send "stop"
+# Warns players, saves and stops through the stdin FIFO (RCON if the FIFO is
+# unavailable), then waits for java to exit. "-": a failed stop request mustn't
+# fail the stop. systemd then sends SIGTERM and the JVM shutdown hook saves the
+# world (exit 143, covered by SuccessExitStatus).
+ExecStop=-/usr/local/libexec/minecraft/stop %i $MAINPID
 
 Restart=on-failure
 RestartSec=20

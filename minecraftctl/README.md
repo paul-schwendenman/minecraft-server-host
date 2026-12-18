@@ -252,6 +252,12 @@ minecraftctl console --rcon-host 127.0.0.1 --rcon-password "$RCON_PASSWORD"
 printf 'list\nsay backup soon\n' | minecraftctl console
 ```
 
+On the instance, `--via fifo` writes commands to the world's stdin instead
+(`/run/minecraft/<world>.stdin`, from `minecraft@.socket`), as if typed at the server's
+own console: no RCON password is needed, but the answers only show up in the log. The
+default, `--via auto`, uses RCON and falls back to the FIFO on the instance when RCON
+can't connect (a password mismatch, say). `--via rcon` never falls back.
+
 Type commands as you would in the server console (a leading `/` is optional). `.help`
 lists the console's own commands, and Ctrl-D, Ctrl-C or `.exit` leaves. `stop` asks for
 confirmation, or `--yes` skips it; with piped input it's refused unless `--yes` is given.

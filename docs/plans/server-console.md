@@ -6,7 +6,7 @@ RCON is the main transport because it's TCP and works from another machine (over
 
 ## Phased implementation
 
-### Phase 1: `minecraftctl console` over RCON
+### Phase 1: `minecraftctl console` over RCON (done)
 - A prompt that sends each line over RCON and prints the reply. It has line editing and history when stdin is a terminal and reads plain lines otherwise.
 - A `sender` interface in the console (`Send(cmd) (reply, error)`) so the FIFO can be added later. The only implementation for now is RCON, which reconnects once if the connection dropped.
 - A journal tail (`journalctl -u minecraft@<world> -f -o cat`) for output, on by default when the host is local and a world is running. `--no-logs` turns it off. Remote hosts get only the RCON replies.
@@ -15,10 +15,11 @@ RCON is the main transport because it's TCP and works from another machine (over
 - Holds a shared flock on `/run/minecraft-console.lock` while it runs locally. autoshutdown skips shutdown while any console holds it. The file comes from tmpfiles.d. Several consoles can be open at once.
 - Remote use goes through the existing `--rcon-host/--rcon-port/--rcon-password` flags (or the `RCON_*` env vars).
 
-### Phase 2: stdin FIFO
-- `minecraft@.socket` with `ListenFIFO=/run/minecraft/%i.stdin`; the service uses `StandardInput=socket`.
-- ExecStop writes `stop` to the FIFO, so it no longer depends on RCON.
-- A FIFO sender for the console. It's used locally when the FIFO is writable, or as the fallback when RCON auth fails, and its replies come through the journal tail.
+### Phase 2: stdin FIFO (built, not yet tried on an instance)
+- `minecraft@.socket` with `ListenFIFO=/run/minecraft/%i.stdin` (0660, group minecraft). The service has `Requires=`/`Sockets=` on it and `StandardInput=socket`, with output set back to the journal. The socket has `BindsTo=` on the service, so it stops however the world stops; if it kept listening, a write would start the world again.
+- ExecStop is `/usr/local/libexec/minecraft/stop %i $MAINPID` (`minecraft-stop.sh`). It writes say/save-all/stop to the FIFO (RCON if that fails), then waits for java to exit, so a clean stop exits 0 instead of 143. SIGTERM stays as the last resort.
+- The console has `--via auto|rcon|fifo`. `auto` uses RCON and falls back to the FIFO on the instance when RCON can't connect. With the FIFO, answers only show up in the log.
+- To check on the test instance: socket and service ordering for the template, that `stop` typed through the FIFO takes down the socket too (`BindsTo=`), and what `systemctl stop` logs now.
 
 ### Phase 3: events from the journal
 - Parse the tail into events: ready, join, leave, death, chat, lag.
