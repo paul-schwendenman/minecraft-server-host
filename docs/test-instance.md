@@ -41,7 +41,7 @@ puts it back.
    `infra/test/main.tf`.
 3. **Check the host key** against the SSHFP record before trusting it; it
    changes with every AMI:
-   `dig +short SSHFP test.minecraft.paulandsierra.com | awk '$1==4 && $2==2{print $3$4}' | xxd -r -p | base64`
+   `dig +short SSHFP test.minecraft.paulandsierra.com | grep '^4 2 ' | cut -d' ' -f3- | tr -d ' ' | xxd -r -p | base64 | tr -d =`
    should match the SHA256 fingerprint `ssh-keyscan ... | ssh-keygen -lf -`
    prints.
 4. **Hold off autoshutdown** with an interactive session

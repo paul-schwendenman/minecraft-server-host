@@ -49,7 +49,9 @@ the SSHFP record with the live key before trusting it:
 
 ```bash
 H=test.minecraft.paulandsierra.com
-dig +short SSHFP $H | awk '$1==4 && $2==2{print $3$4}' | xxd -r -p | base64
+# ed25519 (4) + SHA-256 (2) record; dig splits the hex, and ssh-keygen drops
+# the base64 padding. No awk $N fields: skill arguments replace those.
+echo "SHA256:$(dig +short SSHFP $H | grep '^4 2 ' | cut -d' ' -f3- | tr -d ' ' | xxd -r -p | base64 | tr -d =)"
 ssh-keyscan -t ed25519 "$IP" 2>/dev/null | ssh-keygen -lf -     # SHA256:<same value>
 ssh-keygen -R $H; ssh-keyscan -t ed25519 $H >> ~/.ssh/known_hosts
 ```
