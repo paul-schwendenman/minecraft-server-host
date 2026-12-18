@@ -48,6 +48,22 @@ else
   logger -p user.warning -t autoshutdown "${SWITCH_LOCK} missing, can't tell whether a world switch is running"
 fi
 
+# Skip while a `minecraftctl console` is open on the instance: each one holds a
+# shared lock, so this exclusive try fails while any is. SSM sessions don't
+# show up in the SSH check above, and a console is someone at the server.
+# Unlike the switch lock it's released straight away: a console opened after
+# this check is caught by the next one. A missing file means no console.
+CONSOLE_LOCK="/run/minecraft-console.lock"
+if [[ -e "${CONSOLE_LOCK}" ]]; then
+  exec 8<"${CONSOLE_LOCK}"
+  if ! flock -n 8; then
+    rm -f "${TOUCH_FILE}"
+    logger -t autoshutdown "Skipping shutdown: server console open"
+    exit 0
+  fi
+  exec 8<&-
+fi
+
 # Skip while maps are being built or uploaded: a render can take a long time,
 # and powering off mid-build loses it (and the S3 upload that follows). Checked
 # before the running-world test, since a build can run with no world up.

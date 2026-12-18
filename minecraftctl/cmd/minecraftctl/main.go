@@ -23,6 +23,7 @@ func init() {
 	rootCmd.AddCommand(jarCmd)
 	rootCmd.AddCommand(StatusCmd)
 	rootCmd.AddCommand(DoctorCmd)
+	rootCmd.AddCommand(ConsoleCmd)
 }
 
 func main() {

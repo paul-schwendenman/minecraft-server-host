@@ -238,6 +238,31 @@ minecraftctl rcon send "say Hello World"
 minecraftctl rcon exec commands.txt
 ```
 
+### Server Console
+
+```bash
+# Interactive console on the instance: follows the running world's log and
+# sends each line over RCON
+sudo minecraftctl console
+
+# From another machine, through an SSM port-forward to RCON (25575)
+minecraftctl console --rcon-host 127.0.0.1 --rcon-password "$RCON_PASSWORD"
+
+# Scripted: lines on stdin are sent one by one, replies go to stdout
+printf 'list\nsay backup soon\n' | minecraftctl console
+```
+
+Type commands as you would in the server console (a leading `/` is optional). `.help`
+lists the console's own commands, and Ctrl-D, Ctrl-C or `.exit` leaves. `stop` asks for
+confirmation, or `--yes` skips it; with piped input it's refused unless `--yes` is given.
+
+On the instance it shows the last `--lines` (default 10) log lines and keeps following
+them above the prompt (`--no-logs` turns this off). It also holds a shared lock on
+`/run/minecraft-console.lock`, so autoshutdown leaves the server up while any console is
+open, the same as for an SSH session. A remote console has no log and no autoshutdown
+hold. A dropped RCON connection (a server restart) fails that one command, and the
+next command reconnects. The failed command isn't resent.
+
 ### Backups
 
 ```bash

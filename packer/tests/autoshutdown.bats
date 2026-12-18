@@ -341,6 +341,42 @@ MOCK
     [ -f "${STATE_DIR}/no_one_playing" ]
 }
 
+@test "autoshutdown: skips shutdown while a console holds its lock" {
+    # The switch lock (fd 9) is free; the console lock (fd 8) is held
+    cat > "${MOCK_BIN}/flock" << 'MOCK'
+#!/usr/bin/env bash
+echo "$0 $@" >> "${TEST_TEMP_DIR}/mock_calls.log"
+[[ "$*" == "-n 8" ]] && exit 1
+exit 0
+MOCK
+    chmod +x "${MOCK_BIN}/flock"
+    create_mock "systemctl" 0 "minecraft@world.service loaded active running"
+    create_mock "minecraftctl" 0 "There are 0 of a max of 20 players online"
+    touch "${TEST_TEMP_DIR}/run/minecraft-switch.lock" "${TEST_TEMP_DIR}/run/minecraft-console.lock"
+    touch "${STATE_DIR}/no_one_playing"
+
+    run bash "$SCRIPT"
+
+    [ "$status" -eq 0 ]
+    assert_mock_called_with "Skipping shutdown: server console open"
+    ! assert_mock_called_with "poweroff"
+    ! assert_mock_called_with "minecraftctl"
+    [ ! -f "${STATE_DIR}/no_one_playing" ]
+}
+
+@test "autoshutdown: carries on when no console holds its lock" {
+    create_mock "flock" 0 ""
+    create_mock "systemctl" 0 "minecraft@world.service loaded active running"
+    create_mock "minecraftctl" 0 "There are 0 of a max of 20 players online"
+    touch "${TEST_TEMP_DIR}/run/minecraft-switch.lock" "${TEST_TEMP_DIR}/run/minecraft-console.lock"
+
+    run bash "$SCRIPT"
+
+    [ "$status" -eq 0 ]
+    assert_mock_called_with "flock -n 8"
+    [ -f "${STATE_DIR}/no_one_playing" ]
+}
+
 @test "autoshutdown: bounds the RCON call with timeout" {
     create_mock "systemctl" 0 "minecraft@world.service loaded active running"
     create_mock "minecraftctl" 0 "There are 3 of a max of 20 players online"

@@ -131,8 +131,10 @@ Systemd Units
   worlds when the ``ActiveWorld`` tag changes (see above).
 - **autoshutdown.timer** / **autoshutdown.service**: every 5 minutes; powers
   the instance off when no world is running, or after two checks with no
-  players. An interactive SSH session, or a ``minecraftctl world switch`` in
-  progress (it holds ``/run/minecraft-switch.lock``), skips shutdown.
+  players. An interactive SSH session, a ``minecraftctl world switch`` in
+  progress (it holds ``/run/minecraft-switch.lock``), or an open
+  ``minecraftctl console`` (each holds ``/run/minecraft-console.lock``
+  shared), skips shutdown.
 - **minecraft-map-build@.timer** / **.service**: renders a world's maps 5
   minutes after the world starts, then every 15 minutes while it runs. The
   timer requires the world's ``minecraft@`` unit, so it's enabled per world but never started on its own.

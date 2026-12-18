@@ -1,6 +1,37 @@
 # Server console: stdout events, stdin FIFO, interactive console
 
-Goal: a "screen -r" style way into the running server (watch logs, run commands), plus the side benefits of treating the server's stdin and stdout as interfaces. Nothing here is built yet; this is the spec to come back to.
+Goal: a "screen -r" style way into the running server (watch logs, run commands), plus the side benefits of treating the server's stdin and stdout as interfaces.
+
+RCON is the main transport because it's TCP and works from another machine (over an SSM port-forward to 25575). The FIFO is a local path on the instance, so it's an extra on-instance mode and an RCON-free fallback, not a replacement.
+
+## Phased implementation
+
+### Phase 1: `minecraftctl console` over RCON
+- A prompt that sends each line over RCON and prints the reply. It has line editing and history when stdin is a terminal and reads plain lines otherwise.
+- A `sender` interface in the console (`Send(cmd) (reply, error)`) so the FIFO can be added later. The only implementation for now is RCON, which reconnects once if the connection dropped.
+- A journal tail (`journalctl -u minecraft@<world> -f -o cat`) for output, on by default when the host is local and a world is running. `--no-logs` turns it off. Remote hosts get only the RCON replies.
+- The world defaults to the one that's running. A world argument picks one explicitly.
+- Asks for confirmation before `stop`. Ctrl-D, `.exit` or `.quit` leaves.
+- Holds a shared flock on `/run/minecraft-console.lock` while it runs locally. autoshutdown skips shutdown while any console holds it. The file comes from tmpfiles.d. Several consoles can be open at once.
+- Remote use goes through the existing `--rcon-host/--rcon-port/--rcon-password` flags (or the `RCON_*` env vars).
+
+### Phase 2: stdin FIFO
+- `minecraft@.socket` with `ListenFIFO=/run/minecraft/%i.stdin`; the service uses `StandardInput=socket`.
+- ExecStop writes `stop` to the FIFO, so it no longer depends on RCON.
+- A FIFO sender for the console. It's used locally when the FIFO is writable, or as the fallback when RCON auth fails, and its replies come through the journal tail.
+
+### Phase 3: events from the journal
+- Parse the tail into events: ready, join, leave, death, chat, lag.
+- `world switch` and the health check wait for "ready" instead of polling.
+
+### Phase 4: remote convenience
+- A laptop wrapper that opens the SSM port-forward and runs `minecraftctl console --rcon-host 127.0.0.1`.
+- A remote log source (SSM stream, CloudWatch or events in S3), plus some kind of keep-alive, since the console lock is local only.
+
+### Later, only if wanted
+- Option 4 below (a supervisor process) for a web console or multi-attach.
+
+# Research notes
 
 ## Today
 - `minecraft@.service` runs `java ... nogui`, with stdout going to journald and no stdin attached.
@@ -37,12 +68,6 @@ Goal: a "screen -r" style way into the running server (watch logs, run commands)
 - That makes a web console in the manager UI possible (through a Lambda, an SSM tunnel, or something else).
 - Cost: a new process on the critical path; if the supervisor crashes, the server goes down. Signal and exit-code handling needs care (SuccessExitStatus=143).
 - Only worth it if a web console or multi-attach is wanted.
-
-## Suggested order
-1. Option 1, event parsing plus ready detection (small, no risk).
-2. Option 2, the console plus the autoshutdown lock.
-3. Option 3, the FIFO, mainly for a robust stop and an RCON-free fallback.
-4. Option 4, only if a web console becomes a goal.
 
 ## Open questions
 - Should the event history live on the instance volume, in S3, or in CloudWatch?
