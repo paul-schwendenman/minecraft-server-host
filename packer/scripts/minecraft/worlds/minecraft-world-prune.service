@@ -11,4 +11,9 @@ EnvironmentFile=-/etc/minecraft.env
 Nice=10
 CPUWeight=20
 IOWeight=20
+# Cap prune and the integrity check after it so a hung restic can't hold the
+# instance up forever: autoshutdown waits for it. A oneshot ignores
+# RuntimeMaxSec= and has no start timeout by default, so it's
+# TimeoutStartSec=. restic removes its lock when SIGTERMed.
+TimeoutStartSec=3h
 ExecStart=/usr/local/bin/minecraftctl backup prune
