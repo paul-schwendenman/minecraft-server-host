@@ -215,8 +215,14 @@ func TestRegisterWorld(t *testing.T) {
 	if got := readCalls(t, calls); !reflect.DeepEqual(got, []string{"daemon-reload"}) {
 		t.Errorf("systemctl calls = %v, want [daemon-reload]", got)
 	}
-	if len(timers) != 3 {
-		t.Errorf("timers enabled = %v, want 3", timers)
+	wantTimers := []string{
+		"minecraft-map-build@survival.timer",
+		"minecraft-map-build-daily@survival.timer --now",
+		"minecraft-world-backup@survival.timer --now",
+		"minecraft-map-backup@survival.timer --now",
+	}
+	if !reflect.DeepEqual(timers, wantTimers) {
+		t.Errorf("timers enabled = %v, want %v", timers, wantTimers)
 	}
 
 	if err := RegisterWorld("missing"); err == nil || !strings.Contains(err.Error(), "world not found") {

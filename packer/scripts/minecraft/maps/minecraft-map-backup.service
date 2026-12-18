@@ -11,4 +11,9 @@ EnvironmentFile=-/etc/minecraft.env
 Nice=10
 CPUWeight=20
 IOWeight=20
+# Cap the upload so a hung `aws s3 sync` can't hold the instance up forever:
+# autoshutdown waits for it. A oneshot ignores RuntimeMaxSec= and has no start
+# timeout by default, so it's TimeoutStartSec=. Longer than the per-world
+# unit, since this uploads every world.
+TimeoutStartSec=4h
 ExecStart=/usr/local/bin/backup-maps.sh all

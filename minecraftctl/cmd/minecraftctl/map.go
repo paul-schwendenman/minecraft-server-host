@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -74,6 +75,14 @@ For each map:
 --ranges-only re-renders every range and skips the base map. It fails before
 rendering anything if a map's imageformat changed.
 
+--schedule names the trigger that started the build. Each map's schedule in
+map-config.yml (periodic, the default; daily; manual) decides whether it builds:
+  - --schedule periodic: only periodic maps
+  - --schedule daily: periodic and daily maps
+  - no --schedule (a build by hand): periodic and daily maps
+Manual maps build only with --map <name> or --force, which also override the
+schedule for every other map.
+
 --dry-run prints what each map would do and why, without rendering anything
 or taking the build lock.`,
 	Args:              cobra.MinimumNArgs(1),
@@ -90,6 +99,10 @@ or taking the build lock.`,
 		maxWorkers, _ := cmd.Flags().GetInt("max-workers")
 		logLevel, _ := cmd.Flags().GetString("log-level")
 		dryRun, _ := cmd.Flags().GetBool("dry-run")
+		schedule, _ := cmd.Flags().GetString("schedule")
+		if err := maps.ValidateScheduleTrigger(schedule); err != nil {
+			return err
+		}
 
 		// Expand all patterns to world names
 		worldNames := make([]string, 0)
@@ -110,6 +123,7 @@ or taking the build lock.`,
 				MapName:    mapName,
 				Force:      force,
 				RangesOnly: rangesOnly,
+				Schedule:   schedule,
 			})
 		}
 
@@ -126,6 +140,7 @@ or taking the build lock.`,
 				NoLock:      noLock,
 				NonBlocking: nonBlocking,
 				LogLevel:    logLevel,
+				Schedule:    schedule,
 			}
 			return builder.Build(opts)
 		}
@@ -140,6 +155,7 @@ or taking the build lock.`,
 			NoLock:      noLock,
 			NonBlocking: nonBlocking,
 			LogLevel:    logLevel,
+			Schedule:    schedule,
 		}, parallel, maxWorkers)
 	},
 }
@@ -736,8 +752,15 @@ var mapBuildStatusCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		service := systemd.FormatUnitName("minecraft-map-build", args[0], systemd.UnitService)
 		timer := systemd.FormatUnitName("minecraft-map-build", args[0], systemd.UnitTimer)
+		dailyService := systemd.FormatUnitName("minecraft-map-build-daily", args[0], systemd.UnitService)
+		dailyTimer := systemd.FormatUnitName("minecraft-map-build-daily", args[0], systemd.UnitTimer)
+		// best-effort: show every unit even if one fails
 		fmt.Println("=== Service ===")
-		_ = systemd.Status(service) // best-effort: still show timer status below even if this fails
+		_ = systemd.Status(service)
+		fmt.Println("\n=== Daily service ===")
+		_ = systemd.Status(dailyService)
+		fmt.Println("\n=== Daily timer ===")
+		_ = systemd.Status(dailyTimer)
 		fmt.Println("\n=== Timer ===")
 		return systemd.Status(timer)
 	},
@@ -745,7 +768,7 @@ var mapBuildStatusCmd = &cobra.Command{
 
 var mapBuildStartCmd = &cobra.Command{
 	Use:               "start <world>",
-	Short:             "Trigger a map build via systemd",
+	Short:             "Trigger a map build via systemd (periodic maps only)",
 	Args:              cobra.ExactArgs(1),
 	ValidArgsFunction: worldCompletionFunc,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -756,24 +779,30 @@ var mapBuildStartCmd = &cobra.Command{
 
 var mapBuildStopCmd = &cobra.Command{
 	Use:               "stop <world>",
-	Short:             "Stop a running map build",
+	Short:             "Stop a running map build (periodic or daily)",
 	Args:              cobra.ExactArgs(1),
 	ValidArgsFunction: worldCompletionFunc,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		unit := systemd.FormatUnitName("minecraft-map-build", args[0], systemd.UnitService)
-		return systemd.Stop(unit)
+		daily := systemd.FormatUnitName("minecraft-map-build-daily", args[0], systemd.UnitService)
+		return errors.Join(systemd.Stop(unit), systemd.Stop(daily))
 	},
 }
 
 var mapBuildEnableCmd = &cobra.Command{
 	Use:   "enable <world>",
-	Short: "Enable the map build timer",
-	Long: "Enable the map build timer. It runs while the world is running. " +
-		"The timer requires the world's server, so it's only started now if that world is already running; " +
+	Short: "Enable the map build timers (periodic and daily)",
+	Long: "Enable the map build timers. The daily timer is enabled and started. " +
+		"The periodic timer runs while the world is running. " +
+		"It requires the world's server, so it's only started now if that world is already running; " +
 		"starting it for a stopped world would start a second world alongside the running one.",
 	Args:              cobra.ExactArgs(1),
 	ValidArgsFunction: worldCompletionFunc,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		daily := systemd.FormatUnitName("minecraft-map-build-daily", args[0], systemd.UnitTimer)
+		if err := systemd.EnableNow(daily); err != nil {
+			return err
+		}
 		timer := systemd.FormatUnitName("minecraft-map-build", args[0], systemd.UnitTimer)
 		if err := systemd.Enable(timer); err != nil {
 			return err
@@ -790,22 +819,27 @@ var mapBuildEnableCmd = &cobra.Command{
 
 var mapBuildDisableCmd = &cobra.Command{
 	Use:               "disable <world>",
-	Short:             "Disable the map build timer",
+	Short:             "Disable the map build timers (periodic and daily)",
 	Args:              cobra.ExactArgs(1),
 	ValidArgsFunction: worldCompletionFunc,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		timer := systemd.FormatUnitName("minecraft-map-build", args[0], systemd.UnitTimer)
-		return systemd.Disable(timer)
+		daily := systemd.FormatUnitName("minecraft-map-build-daily", args[0], systemd.UnitTimer)
+		// The daily timer isn't tied to the world, so stop it too or it keeps
+		// firing until the next boot
+		return errors.Join(systemd.Disable(timer), systemd.Disable(daily), systemd.Stop(daily))
 	},
 }
 
 var mapBuildLogsCmd = &cobra.Command{
 	Use:               "logs <world>",
-	Short:             "View logs for the map build service",
+	Short:             "View logs for the map build services (periodic and daily)",
 	Args:              cobra.ExactArgs(1),
 	ValidArgsFunction: worldCompletionFunc,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		unit := systemd.FormatUnitName("minecraft-map-build", args[0], systemd.UnitService)
+		// journalctl -u matches a glob against the journal: this covers
+		// minecraft-map-build@ and minecraft-map-build-daily@
+		unit := systemd.FormatUnitName("minecraft-map-build*", args[0], systemd.UnitService)
 		opts := systemd.LogOptions{
 			Follow:  mapLogsFollow,
 			Lines:   mapLogsLines,
@@ -829,6 +863,7 @@ func init() {
 	mapBuildNowCmd.Flags().Bool("parallel", false, "Process multiple worlds in parallel")
 	mapBuildNowCmd.Flags().Int("max-workers", runtime.NumCPU(), "Maximum number of parallel workers")
 	mapBuildNowCmd.Flags().Bool("dry-run", false, "Print what would render and why, without rendering")
+	mapBuildNowCmd.Flags().String("schedule", "", "Trigger that started the build (periodic, daily); unset builds periodic and daily maps")
 	mapBuildNowCmd.Flags().String("log-level", "warning", "uNmINeD log level (verbose, debug, information, warning, error, fatal)")
 
 	mapPreviewCmd.Flags().String("log-level", "warning", "uNmINeD log level (verbose, debug, information, warning, error, fatal)")

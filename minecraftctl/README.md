@@ -121,10 +121,11 @@ The `world register` command is used to "reattach" an existing world to a new se
 
 - Reloads systemd daemon
 - Enables `minecraft-map-build@<world>.timer` (not started: it requires `minecraft@<world>.service`, so it starts with the world)
+- Enables and starts `minecraft-map-build-daily@<world>.timer` (builds the world's `schedule: daily` maps once a day, whether or not the world is running)
 - Enables and starts `minecraft-world-backup@<world>.timer`
 - Enables and starts `minecraft-map-backup@<world>.timer`
 
-`world register` runs from cloud-init after `timers.target`, so the backup timers are started as well as enabled; otherwise they'd stay inactive until the next boot. `world create` does the same unless `--no-systemd` is given.
+`world register` runs from cloud-init after `timers.target`, so the calendar timers (daily map-build and backups) are started as well as enabled; otherwise they'd stay inactive until the next boot. `world create` does the same unless `--no-systemd` is given.
 
 **Note**: The `world register` command does NOT modify any world files (eula.txt, server.properties, map-config.yml, etc.). It only sets up systemd timers for an existing world.
 
@@ -205,6 +206,10 @@ minecraftctl map build now <world-name> --ranges-only
 # Print what each map would render (full/ranges/skip) and why; renders nothing
 minecraftctl map build now <world-name> --dry-run
 
+# Build as a timer would: periodic skips daily and manual maps, daily skips manual ones
+minecraftctl map build now <world-name> --schedule periodic
+minecraftctl map build now <world-name> --schedule daily
+
 # Check status of map build timer/service
 minecraftctl map build status <world-name>
 
@@ -213,7 +218,9 @@ minecraftctl map build enable <world-name>
 minecraftctl map build disable <world-name>
 ```
 
-A build renders the whole map (ranges, then the base map) when the world changed since the last render, `imageformat` changed, or `--force` is given. Otherwise it renders only the ranges that are new or changed in `map-config.yml` and skips the base map: each map's `manifest.json` keeps a hash of every range's render settings (`range_hashes`). Removed ranges keep their tiles. `--ranges-only` re-renders every range regardless, and fails before rendering anything if a map's `imageformat` changed (that needs a full rebuild).
+A build renders the whole map (ranges, then the base map) when a region file the map draws (inside its `crop`, or anywhere in its dimension without one) is newer than the last render's start time, `imageformat` changed, or `--force` is given. Otherwise it renders only the ranges that are new or changed in `map-config.yml` and skips the base map: each map's `manifest.json` keeps a hash of every range's render settings (`range_hashes`). Removed ranges keep their tiles. `--ranges-only` re-renders every range regardless, and fails before rendering anything if a map's `imageformat` changed (that needs a full rebuild).
+
+Each map's `schedule` in `map-config.yml` (`periodic`, the default; `daily`; `manual`) decides which builds include it. `--schedule` names the trigger: `minecraft-map-build@.service` passes `--schedule periodic` (periodic maps only), `minecraft-map-build-daily@.service` passes `--schedule daily` (periodic and daily maps). Without `--schedule`, a build by hand includes periodic and daily maps. Manual maps build only with `--map <name>` or `--force`, which override every map's schedule. A skipped map's reason is `schedule: daily` or `schedule: manual`. See `docs/map-build-config.rst`.
 
 The map build timer runs while its world runs (it requires `minecraft@<world>.service`). `enable` only starts it right away if that world is already running, so enabling it for another world never starts a second server.
 
@@ -326,7 +333,7 @@ minecraftctl doctor --strict
 minecraftctl doctor --json
 ```
 
-Checks: the config loads; the worlds dir exists and is owned by `minecraft` (uid 25565); each world has `world/level.dat`; the AMI's units (`autoshutdown.timer`, `minecraft-active.service`, `minecraft-world-watch.timer`, `minecraft-world-backup.timer`, `minecraft-world-prune.timer`) and each world's timers are enabled, and the backup timers (and the running world's map-build timer) are active; RCON answers if a world is running; restic's settings are present and the repository answers within 30s; the uNmINeD binary is present. Exits 1 on any FAIL, 0 on warnings unless `--strict`. Without systemd (e.g. on a Mac) server-only checks warn or skip instead of failing. Run it as root on the server so restic runs as `minecraft`, like the backups do.
+Checks: the config loads; the worlds dir exists and is owned by `minecraft` (uid 25565); each world has `world/level.dat`; the AMI's units (`autoshutdown.timer`, `minecraft-active.service`, `minecraft-world-watch.timer`, `minecraft-world-backup.timer`, `minecraft-world-prune.timer`) and each world's timers are enabled, and the backup and daily map-build timers (and the running world's periodic map-build timer) are active; RCON answers if a world is running; restic's settings are present and the repository answers within 30s; the uNmINeD binary is present. Exits 1 on any FAIL, 0 on warnings unless `--strict`. Without systemd (e.g. on a Mac) server-only checks warn or skip instead of failing. Run it as root on the server so restic runs as `minecraft`, like the backups do.
 
 ### JAR Management
 

@@ -401,7 +401,7 @@ func PlanCreateWorld(worldName string, opts CreateWorldOptions) (*CreatePlan, er
 		return nil
 	})
 
-	// Enable the world's timers (starting the backup ones) if requested. The
+	// Enable the world's timers (starting the calendar ones) if requested. The
 	// world's own minecraft@ service is left alone: only one world can run at a
 	// time, so which world starts at boot is decided outside minecraftctl.
 	if opts.EnableSystemd {
@@ -515,8 +515,8 @@ func chownToMinecraftUser(path string) error {
 	})
 }
 
-// RegisterWorld enables an existing world's timers and starts its backup
-// timers, without modifying any world files. This is used to "reattach" a world from an EBS volume to a new server
+// RegisterWorld enables an existing world's timers and starts its calendar
+// (backup and daily map-build) timers, without modifying any world files. This is used to "reattach" a world from an EBS volume to a new server
 // instance. It doesn't enable or start the world's minecraft@ service.
 func RegisterWorld(worldName string) error {
 	cfg := config.Get()
@@ -542,6 +542,7 @@ func RegisterWorld(worldName string) error {
 func WorldTimers(worldName string) []string {
 	return []string{
 		fmt.Sprintf("minecraft-map-build@%s.timer", worldName),
+		fmt.Sprintf("minecraft-map-build-daily@%s.timer", worldName),
 		fmt.Sprintf("minecraft-world-backup@%s.timer", worldName),
 		fmt.Sprintf("minecraft-map-backup@%s.timer", worldName),
 	}
@@ -564,6 +565,9 @@ var (
 // minecraft-map-build@.timer is only enabled: it has
 // Requires=minecraft@%i.service, so starting it would start the world. It's
 // WantedBy=minecraft@%i.service and starts with the world instead.
+// minecraft-map-build-daily@.timer is a calendar timer like the backup ones
+// (WantedBy=timers.target, no tie to the world's service), so it's started:
+// it builds the world's daily maps whether or not the world is running.
 func enableWorldTimers(worldName string) {
 	for _, timerName := range WorldTimers(worldName) {
 		enable := enableUnitNow

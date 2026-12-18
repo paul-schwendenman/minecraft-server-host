@@ -134,7 +134,41 @@ Key                Type    Description
 ``options``        obj     Extra options for ``unmined-cli``
 ``crop``           obj     Limit the whole map to one area (see below)
 ``ranges``         list    Focused render regions (see below)
+``schedule``       str     ``periodic`` (default), ``daily`` or ``manual`` (see below)
 =================  ======  ================================================
+
+
+Schedule
+--------
+
+``schedule`` says which build trigger renders the map. Each build is started
+with ``minecraftctl map build now --schedule <trigger>``:
+
+- ``periodic`` (the default, also when unset): every build, including the
+  15-minute ``minecraft-map-build@.timer`` (``--schedule periodic``).
+- ``daily``: skipped by the periodic build. Built by
+  ``minecraft-map-build-daily@.timer`` (``--schedule daily``) and by a build
+  run by hand without ``--schedule``. The daily timer doesn't catch up missed
+  days, so it only fires if the server is up at midnight (UTC).
+- ``manual``: built only when asked for with ``--map <name>`` or ``--force``.
+
+``--map <name>`` and ``--force`` override every map's schedule. A skipped map
+shows as ``skip (schedule: daily)`` or ``skip (schedule: manual)`` in
+``--dry-run`` and its ``manifest.json`` is left alone, so the next build that
+includes it still sees every region changed since its last render. Any other
+value fails ``map config validate`` and the build.
+
+A large map that's slow to render, such as a close-up crop, can move off the
+15-minute timer:
+
+.. code-block:: yaml
+
+   - name: mushroom
+     dimension: overworld
+     schedule: daily
+     crop:
+       center: [-7424, 576]
+       radius: 384
 
 
 Crop
@@ -207,9 +241,10 @@ Key                Type    Description
 
 Editing ranges doesn't need ``--force``. Each map's ``manifest.json`` stores
 a hash of every range's render settings (center, radius, zoom, the map's
-dimension and options, image format). When the world hasn't changed since the
-last render, a build renders only ranges whose hash is new or different and
-skips the base map, keeping ``unmined.map.properties.js`` (which every range
+dimension and options, image format). When no region file the map draws has
+changed since the last render started (only regions inside ``crop`` count;
+without a crop, every region file in the dimension), a build renders only
+ranges whose hash is new or different and skips the base map, keeping ``unmined.map.properties.js`` (which every range
 render overwrites) as it was. Removed ranges keep their tiles. A changed
 ``imageformat`` always renders the whole map instead.
 ``minecraftctl map build now <world> --ranges-only`` re-renders every range

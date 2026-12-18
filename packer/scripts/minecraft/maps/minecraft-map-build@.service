@@ -15,11 +15,18 @@ EnvironmentFile=-/etc/minecraft.env
 Nice=10
 CPUWeight=20
 IOWeight=20
+# Cap the whole run (save, lock wait, render, manifests) so a hung uNmINeD
+# can't hold the instance up forever: autoshutdown waits for map builds. A
+# oneshot ignores RuntimeMaxSec= and has no start timeout by default, so it's
+# TimeoutStartSec=. Generous: the build lock can make this wait behind another
+# world's build (~2h seen), and old's full render took ~1h.
+TimeoutStartSec=6h
 
 # Save world first if Minecraft is running (fails silently if not)
 ExecStartPre=-/usr/local/bin/minecraftctl rcon send "say Saving world before map build..."
 ExecStartPre=-/usr/local/bin/minecraftctl rcon send "save-all"
 
-# Build the maps, then the world's manifests and the aggregate index
-ExecStart=/usr/local/bin/minecraftctl map build now %i
+# Build the periodic maps (not daily or manual ones; see the schedule field in
+# map-config.yml), then the world's manifests and the aggregate index
+ExecStart=/usr/local/bin/minecraftctl map build now %i --schedule periodic
 ExecStartPost=/usr/local/bin/minecraftctl map manifest %i --update-index

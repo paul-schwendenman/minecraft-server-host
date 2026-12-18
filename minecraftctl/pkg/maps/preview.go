@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 
 	"github.com/paul/minecraftctl/pkg/config"
@@ -136,15 +135,12 @@ func calculateRegionCenter(regionDir string) (int, int, error) {
 		return 0, 0, fmt.Errorf("failed to read region directory: %w", err)
 	}
 
-	// Match region file names: r.X.Z.mca
-	regionRegex := regexp.MustCompile(`^r\.(-?\d+)\.(-?\d+)\.mca$`)
-
 	var sumX, sumZ, count int
 	for _, entry := range entries {
 		if entry.IsDir() {
 			continue
 		}
-		matches := regionRegex.FindStringSubmatch(entry.Name())
+		matches := regionFileRe.FindStringSubmatch(entry.Name())
 		if matches == nil {
 			continue
 		}

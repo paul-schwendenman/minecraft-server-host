@@ -251,8 +251,8 @@ func (c *checker) enabledProblem(unit string) string {
 }
 
 // checkWorldTimers checks a world's timers are enabled and, where they
-// should be, active. The backup timers run whether or not the world does;
-// the map-build timer only runs with its world.
+// should be, active. The backup and daily map-build timers run whether or
+// not the world does; the periodic map-build timer only runs with its world.
 func (c *checker) checkWorldTimers(world string, isRunning bool) {
 	name := "timers " + world
 	var fails, warns []string

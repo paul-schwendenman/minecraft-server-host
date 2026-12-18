@@ -1,6 +1,11 @@
 # Plan: Shut Down After Background Jobs Finish
 
-Status: **proposed**, not implemented. Came out of moving `old` to prod on
+Status: **partly implemented**. Item 1 is done for map work (#204, 2026-11-03)
+and world backups, prune, restore and key rotation (2026-12-17). Both are
+matched by process name rather than unit state, and keep the idle marker instead
+of resetting it. Item 2 option a is done. Stuck jobs are capped by
+`TimeoutStartSec=` on each job unit. Item 3 is still open (see [todo.md](../todo.md)); the max-uptime backstop was
+rejected (2026-12-17), and the hold file below waited on it, so it's out too. Came out of moving `old` to prod on
 2026-09-24 ([moving-worlds.md](../moving-worlds.md)).
 
 ## Problem
@@ -92,15 +97,16 @@ exit                                        # autoshutdown handles the rest
 ## Interactions
 
 - **Max-uptime backstop** ([autoshutdown-review.md](autoshutdown-review.md#deferred-hard-backstop-not-implemented)):
-  once jobs can hold the instance up, the backstop matters more. It has to be
-  longer than the longest expected job (the first `old` render plus upload took ~1 h 50 min), so
-  12 h is still fine.
-- **Stuck jobs:** a hung uNmINeD would keep the instance up until the backstop
-  fires. Consider `RuntimeMaxSec=` on the build and backup units (e.g. 6 h).
+  rejected 2026-12-17. Stuck jobs are capped per unit instead.
+- **Stuck jobs:** a hung uNmINeD or restic would keep the instance up
+  indefinitely. Done 2026-12-17: `TimeoutStartSec=` on the build, upload, backup
+  and prune units (6 h build, 3–4 h others). They're oneshot, which ignores
+  `RuntimeMaxSec=`.
 
 ## Related gaps found the same night
 
-These fit in the TODO list rather than this plan:
+Both since fixed: `minecraft-world-backup.timer` runs `backup create` (all)
+weekly, and `all` excludes `caddy/`.
 
 - Nothing runs `minecraftctl backup create all` on a schedule, so a world's
   config files (`server.properties`, `ops.json`, `map-config.yml`) are only

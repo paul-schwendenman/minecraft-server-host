@@ -28,7 +28,8 @@ var DoctorCmd = &cobra.Command{
   - the worlds dir exists and is owned by minecraft (uid 25565)
   - each world has world/level.dat
   - the AMI's units and each world's timers are installed and enabled, and
-    the backup timers (and the running world's map-build timer) are active
+    the backup and daily map-build timers (and the running world's periodic
+    map-build timer) are active
   - RCON answers, if a world is running
   - restic's settings are present and the repository is reachable
   - the uNmINeD binary is present

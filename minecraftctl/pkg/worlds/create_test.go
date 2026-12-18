@@ -62,7 +62,7 @@ func TestPlanCreateWorldChangesNothing(t *testing.T) {
 		"chown -R minecraft:minecraft " + worldDir,
 		"systemctl daemon-reload",
 		"systemctl enable minecraft-map-build@fresh.timer",
-		"enable --now minecraft-world-backup@fresh.timer minecraft-map-backup@fresh.timer",
+		"enable --now minecraft-map-build-daily@fresh.timer minecraft-world-backup@fresh.timer minecraft-map-backup@fresh.timer",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("plan missing %q:\n%s", want, got)

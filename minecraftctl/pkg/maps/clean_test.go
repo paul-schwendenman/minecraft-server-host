@@ -279,7 +279,7 @@ func TestBuildMapFormatChangeRemovesOldTiles(t *testing.T) {
 		Ranges: []config.MapRange{{Name: "spawn", Radius: 100}},
 	}
 	defaults := config.MapDefaults{ImageFormat: "webp", ChunkProcessors: 1}
-	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, 0, BuildOptions{WorldName: "w"}); err != nil {
+	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, BuildOptions{WorldName: "w"}); err != nil {
 		t.Fatalf("buildMap: %v", err)
 	}
 
@@ -307,7 +307,7 @@ func TestBuildMapFormatChangeKeepsOldTilesWhenRangeFails(t *testing.T) {
 		Ranges: []config.MapRange{{Name: "spawn", Radius: 100}},
 	}
 	defaults := config.MapDefaults{ImageFormat: "webp", ChunkProcessors: 1}
-	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, 0, BuildOptions{WorldName: "w"}); err != nil {
+	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, BuildOptions{WorldName: "w"}); err != nil {
 		t.Fatalf("buildMap: %v", err)
 	}
 	if !exists(oldTile) {
@@ -323,7 +323,7 @@ func TestBuildMapFormatChangeKeepsOldTilesWhenBaseFails(t *testing.T) {
 
 	mapDef := config.MapDefinition{Name: "overworld", Dimension: "overworld"}
 	defaults := config.MapDefaults{ImageFormat: "webp", ChunkProcessors: 1}
-	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, 0, BuildOptions{WorldName: "w"}); err == nil {
+	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, BuildOptions{WorldName: "w"}); err == nil {
 		t.Fatal("expected buildMap to fail")
 	}
 	if !exists(oldTile) {
@@ -340,7 +340,7 @@ func TestBuildMapSameFormatKeepsOtherTiles(t *testing.T) {
 	stray := filepath.Join(worldMaps, "overworld", "tiles", "zoom.0", "0", "0", "tile.9.9.png")
 	writeFile(t, stray, 1)
 	defaults := config.MapDefaults{ImageFormat: "jpeg", ChunkProcessors: 1}
-	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, 0, BuildOptions{WorldName: "w"}); err != nil {
+	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, BuildOptions{WorldName: "w"}); err != nil {
 		t.Fatalf("buildMap: %v", err)
 	}
 	if !exists(oldTile) || !exists(stray) {
