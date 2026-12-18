@@ -46,8 +46,8 @@ The CLI includes systemd service management commands for controlling Minecraft s
 
 **Map service commands:**
 - `map config cat|show <world>` - Print the raw `map-config.yml` (`config get` prints the parsed config with defaults applied)
-- `map build now <world>` - Build maps immediately (`--dry-run`: print each map's full/ranges/skip plan and reason via `Builder.Plan`, no lock, no render)
-- `map build status|start|stop|enable|disable|logs <world>` - Control `minecraft-map-build@<world>`
+- `map build now <world>` - Build maps immediately (`--dry-run`: print each map's full/ranges/skip plan and reason via `Builder.Plan`, no lock, no render). `--schedule periodic|daily` names the trigger; each map's `schedule` (`periodic` default, `daily`, `manual`) is filtered in `planMap` via `scheduleSkip`: periodic skips daily+manual, daily and unset skip manual; `--map`/`--force` override. Skipped maps' manifests are untouched
+- `map build status|start|stop|enable|disable|logs <world>` - Control `minecraft-map-build@<world>` (status/stop/logs also cover `minecraft-map-build-daily@<world>`; start runs the periodic service)
 - `map clean <world> [map] [--dry-run]` - Remove tiles not in each map's rendered format, plus map dirs not in `map-config.yml` (`pkg/maps/clean.go`). `build` does the tile part itself after a successful full render on an `imageformat` change
 - `map backup status|start|stop|enable|disable|logs <world>` - Control `minecraft-map-backup@<world>`
 

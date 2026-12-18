@@ -176,6 +176,10 @@ minecraftctl map build now <world-name> --ranges-only
 # Print what each map would render (full/ranges/skip) and why; renders nothing
 minecraftctl map build now <world-name> --dry-run
 
+# Build as a timer would: periodic skips daily and manual maps, daily skips manual ones
+minecraftctl map build now <world-name> --schedule periodic
+minecraftctl map build now <world-name> --schedule daily
+
 # Check status of map build timer/service
 minecraftctl map build status <world-name>
 
@@ -185,6 +189,8 @@ minecraftctl map build disable <world-name>
 ```
 
 A build renders the whole map (ranges, then the base map) when a region file the map draws (inside its `crop`, or anywhere in its dimension without one) is newer than the last render's start time, `imageformat` changed, or `--force` is given. Otherwise it renders only the ranges that are new or changed in `map-config.yml` and skips the base map: each map's `manifest.json` keeps a hash of every range's render settings (`range_hashes`). Removed ranges keep their tiles. `--ranges-only` re-renders every range regardless, and fails before rendering anything if a map's `imageformat` changed (that needs a full rebuild).
+
+Each map's `schedule` in `map-config.yml` (`periodic`, the default; `daily`; `manual`) decides which builds include it. `--schedule` names the trigger: `minecraft-map-build@.service` passes `--schedule periodic` (periodic maps only), `minecraft-map-build-daily@.service` passes `--schedule daily` (periodic and daily maps). Without `--schedule`, a build by hand includes periodic and daily maps. Manual maps build only with `--map <name>` or `--force`, which override every map's schedule. A skipped map's reason is `schedule: daily` or `schedule: manual`. See `docs/map-build-config.rst`.
 
 The map build timer runs while its world runs (it requires `minecraft@<world>.service`). `enable` only starts it right away if that world is already running, so enabling it for another world never starts a second server.
 

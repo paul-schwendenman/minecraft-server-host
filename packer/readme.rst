@@ -136,8 +136,9 @@ Systemd Units
 - **minecraft-map-build@.timer** / **.service**: renders a world's maps 5
   minutes after the world starts, then every 15 minutes while it runs. The
   timer requires the world's ``minecraft@`` unit, so it's enabled per world but never started on its own.
-  The service runs ``minecraftctl map build now <world>`` then
-  ``minecraftctl map manifest <world> --update-index``.
+  The service runs ``minecraftctl map build now <world> --schedule periodic``
+  then ``minecraftctl map manifest <world> --update-index``. It builds only
+  maps whose ``schedule`` in ``map-config.yml`` is ``periodic`` (the default).
   Each successful build starts ``minecraft-map-backup@`` to upload the maps.
 - **minecraft-map-backup@.timer** / **.service**: uploads a world's rendered
   maps to S3, after each build and twice a day.
@@ -153,7 +154,10 @@ Systemd Units
   ``minecraftctl backup prune``. Enabled in the AMI.
 - **minecraft-map-backup.timer**, **minecraft-map-build-daily@.timer**: a
   weekly upload of every world's maps and a daily map-build fallback.
-  Installed but not enabled.
+  Installed but not enabled. The daily timer runs
+  ``minecraft-map-build-daily@.service``, which is the same as
+  ``minecraft-map-build@.service`` but passes ``--schedule daily``, so it also
+  builds maps whose ``schedule`` is ``daily``.
 - **dyndns.service**: updates the Route53 A, AAAA and SSHFP records at boot.
 - **minecraft-health.service**: one-off health check
   (``mc-healthcheck.sh``); run it by hand.

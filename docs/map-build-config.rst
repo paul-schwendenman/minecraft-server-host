@@ -134,7 +134,40 @@ Key                Type    Description
 ``options``        obj     Extra options for ``unmined-cli``
 ``crop``           obj     Limit the whole map to one area (see below)
 ``ranges``         list    Focused render regions (see below)
+``schedule``       str     ``periodic`` (default), ``daily`` or ``manual`` (see below)
 =================  ======  ================================================
+
+
+Schedule
+--------
+
+``schedule`` says which build trigger renders the map. Each build is started
+with ``minecraftctl map build now --schedule <trigger>``:
+
+- ``periodic`` (the default, also when unset): every build, including the
+  15-minute ``minecraft-map-build@.timer`` (``--schedule periodic``).
+- ``daily``: skipped by the periodic build. Built by
+  ``minecraft-map-build-daily@.timer`` (``--schedule daily``) and by a build
+  run by hand without ``--schedule``.
+- ``manual``: built only when asked for with ``--map <name>`` or ``--force``.
+
+``--map <name>`` and ``--force`` override every map's schedule. A skipped map
+shows as ``skip (schedule: daily)`` or ``skip (schedule: manual)`` in
+``--dry-run`` and its ``manifest.json`` is left alone, so the next build that
+includes it still sees every region changed since its last render. Any other
+value fails ``map config validate`` and the build.
+
+A large map that's slow to render, such as a close-up crop, can move off the
+15-minute timer:
+
+.. code-block:: yaml
+
+   - name: mushroom
+     dimension: overworld
+     schedule: daily
+     crop:
+       center: [-7424, 576]
+       radius: 384
 
 
 Crop
