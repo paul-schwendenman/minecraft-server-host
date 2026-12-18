@@ -25,7 +25,7 @@ Uses [Cobra](https://github.com/spf13/cobra) for commands. Entry point: `cmd/min
 
 | Command | File | Description |
 |---------|------|-------------|
-| `world` | `cmd/minecraftctl/world.go`, `world_switch.go` | list, info, create, register, upgrade, switch, status, start, stop, restart, enable, disable, logs, backup |
+| `world` | `cmd/minecraftctl/world.go`, `world_switch.go`, `world_chunks.go`, `world_prune.go` | list, info, create, register, upgrade, switch, chunks, prune, status, start, stop, restart, enable, disable, logs, backup |
 | `map` | `cmd/minecraftctl/map.go` | build (now, status, start, stop, enable, disable, logs), preview, manifest, index, clean, config, backup |
 | `jar` | `cmd/minecraftctl/jar.go` | list, download, verify, info |
 | `status` | `cmd/minecraftctl/status.go` | Server status like the web UI: running world, version, active players, EC2 public IP |
@@ -41,6 +41,8 @@ The CLI includes systemd service management commands for controlling Minecraft s
 - `world status|start|stop|restart|enable|disable <world>` - Control `minecraft@<world>.service`
 - `world switch <world>` - Stop the running world and start another (`pkg/worlds/switch.go`); distinct exit codes per outcome. `start`/`restart` refuse while another world runs
 - `world create <world> --version <v> [--dry-run]` - Create a world dir; `worlds.PlanCreateWorld` lists the steps (dirs, symlink, files, chown, timers) and `--dry-run` prints them without running them
+- `world chunks <world> [--dimension overworld|nether|end] [--json]` - Read-only: scan region files and bucket chunks by InhabitedTime (count, %, size), plus region count and unreadable chunks (`pkg/chunks`)
+- `world prune <world> [--max-inhabited 5m] [--dimension overworld|nether|end|all] [--keep-radius 256] [--keep x1,z1,x2,z2] [--apply] [--skip-backup] [--json]` - Delete chunks with InhabitedTime under the threshold. Dry run unless `--apply`; protects chunks near spawn (`level.dat`) and in `--keep` boxes; unreadable chunks kept. `--apply` requires `minecraft@<world>` ActiveState exactly `inactive`/`failed` (`systemd.ActiveState`, fails closed; if `systemctl` isn't installed at all it proceeds on the lock alone with a stderr note), then holds the save's `session.lock` (`worlds.AcquireSessionLock`: fcntl F_SETLK like Java's FileChannel.tryLock, not flock; never written; nothing else in the process may open that file while held) through planning, backup and rewrite, runs a restic backup first, then `chunks.ApplyPlan` rewrites region/entities/poi files (planning in `pkg/chunks/prune.go` is pure; rewriting in `rewrite.go`)
 - `world logs <world>` - View logs via journalctl (`-f` to follow, `-n` for lines)
 - `world backup status|start|stop|enable|disable|logs <world>` - Control `minecraft-world-backup@<world>`
 
@@ -64,13 +66,14 @@ The CLI includes systemd service management commands for controlling Minecraft s
 
 | Package | Purpose |
 |---------|---------|
-| `pkg/worlds` | World management, symlinks, systemd services |
+| `pkg/worlds` | World management, symlinks, systemd services; `AcquireSessionLock` (Minecraft's session.lock) |
 | `pkg/jars` | JAR downloads, checksums |
 | `pkg/maps` | Map building with uNmINeD |
 | `pkg/rcon` | RCON client |
 | `pkg/status` | Server list ping (via go-mc) and EC2 metadata public IP |
 | `pkg/config` | Global config via Viper |
 | `pkg/nbt` | NBT level.dat reader |
+| `pkg/chunks` | Anvil region (.mca/.mcc) reader: per-chunk InhabitedTime, size, timestamp; dimension dir lookup (`DimensionDir`/`RegionDir`, used by `pkg/maps`); InhabitedTime buckets; prune planning (`PlanRegion`/`PlanDimension`) and compacting region rewrites (`PruneRegionFile`/`ApplyPlan`). `chunkstest` writes synthetic regions for tests |
 | `pkg/systemd` | Systemctl/journalctl wrapper functions |
 | `pkg/backup` | Restic backup management (list, create, restore, prune, key rotation) |
 | `pkg/doctor` | `doctor` checks; everything external goes through an injectable `Env` |
