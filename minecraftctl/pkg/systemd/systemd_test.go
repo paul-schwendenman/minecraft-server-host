@@ -2,6 +2,7 @@ package systemd
 
 import (
 	"errors"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -266,6 +267,33 @@ func TestGetActiveState(t *testing.T) {
 	recordCommands(t, `exit 1`)
 	if got := GetActiveState("u.service"); got != "unknown" {
 		t.Errorf("GetActiveState() on error = %q, want unknown", got)
+	}
+}
+
+func TestActiveState(t *testing.T) {
+	calls := recordCommands(t, `echo deactivating`)
+	if got, err := ActiveState("u.service"); got != "deactivating" || err != nil {
+		t.Errorf("ActiveState() = %q, %v; want deactivating", got, err)
+	}
+	if want := "systemctl show -p ActiveState --value u.service"; (*calls)[0] != want {
+		t.Errorf("call = %q, want %q", (*calls)[0], want)
+	}
+
+	recordCommands(t, `echo "Failed to connect to bus" >&2; exit 1`)
+	if got, err := ActiveState("u.service"); err == nil {
+		t.Errorf("ActiveState() on failure = %q, nil; want error", got)
+	}
+
+	recordCommands(t, `exit 0`)
+	if got, err := ActiveState("u.service"); err == nil {
+		t.Errorf("ActiveState() with no output = %q, nil; want error", got)
+	}
+
+	orig := execCommand
+	execCommand = func(string, ...string) *exec.Cmd { return exec.Command("/nonexistent/systemctl") }
+	t.Cleanup(func() { execCommand = orig })
+	if _, err := ActiveState("u.service"); !errors.Is(err, exec.ErrNotFound) && !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("ActiveState() without systemctl = %v; want not-found error", err)
 	}
 }
 

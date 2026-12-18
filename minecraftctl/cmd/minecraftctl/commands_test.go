@@ -50,7 +50,7 @@ func TestRconCmdExists(t *testing.T) {
 func TestWorldSubcommands(t *testing.T) {
 	subcommands := []string{
 		"list", "info", "create", "register", "upgrade",
-		"status", "start", "stop", "restart", "enable", "disable", "logs",
+		"status", "start", "stop", "restart", "enable", "disable", "logs", "chunks", "prune",
 		"backup",
 	}
 

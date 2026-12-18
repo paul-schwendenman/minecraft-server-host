@@ -197,6 +197,22 @@ func parseListUnits(out string) []Unit {
 	return units
 }
 
+// ActiveState returns the unit's ActiveState (active, inactive, failed,
+// activating, deactivating, reloading, ...). Unlike GetActiveState and
+// IsActive it fails closed: any systemctl failure, or no output, is an error.
+// When systemctl itself is missing the error wraps exec.ErrNotFound.
+func ActiveState(unit string) (string, error) {
+	out, err := execCommand("systemctl", "show", "-p", "ActiveState", "--value", unit).Output()
+	if err != nil {
+		return "", fmt.Errorf("systemctl show %s: %w", unit, err)
+	}
+	state := strings.TrimSpace(string(out))
+	if state == "" {
+		return "", fmt.Errorf("systemctl show %s: no ActiveState in output", unit)
+	}
+	return state, nil
+}
+
 // GetActiveState returns the active state of a unit (active, inactive, failed, etc.)
 func GetActiveState(unit string) string {
 	cmd := execCommand("systemctl", "show", "-p", "ActiveState", "--value", unit)
