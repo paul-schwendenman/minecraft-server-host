@@ -3,8 +3,8 @@
 Status: **partly implemented**. Item 1 is done for map work (#204, 2026-11-03)
 and world backups, prune, restore and key rotation (2026-12-17). Both are
 matched by process name rather than unit state, and keep the idle marker instead
-of resetting it. Item 2 option a is done. Item 3 and `RuntimeMaxSec=` for stuck
-jobs are still open (see [todo.md](../todo.md)); the max-uptime backstop was
+of resetting it. Item 2 option a is done. Stuck jobs are capped by
+`TimeoutStartSec=` on each job unit. Item 3 is still open (see [todo.md](../todo.md)); the max-uptime backstop was
 rejected (2026-12-17), and the hold file below waited on it, so it's out too. Came out of moving `old` to prod on
 2026-09-24 ([moving-worlds.md](../moving-worlds.md)).
 
@@ -99,8 +99,9 @@ exit                                        # autoshutdown handles the rest
 - **Max-uptime backstop** ([autoshutdown-review.md](autoshutdown-review.md#deferred-hard-backstop-not-implemented)):
   rejected 2026-12-17. Stuck jobs are capped per unit instead.
 - **Stuck jobs:** a hung uNmINeD or restic would keep the instance up
-  indefinitely. Add `RuntimeMaxSec=` to the build and backup units (e.g. 6 h;
-  the first `old` render plus upload took ~1 h 50 min).
+  indefinitely. Done 2026-12-17: `TimeoutStartSec=` on the build, upload, backup
+  and prune units (6 h build, 3–4 h others). They're oneshot, which ignores
+  `RuntimeMaxSec=`.
 
 ## Related gaps found the same night
 
