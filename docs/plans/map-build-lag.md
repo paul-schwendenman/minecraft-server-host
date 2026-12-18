@@ -1,6 +1,6 @@
 # Lag while playing: map builds running back to back
 
-Found 2026-12-17 on prod (`i-0fd88c1dcadc4126b`, t3.medium: 2 vCPU / 4 GB, unlimited credits, AMI `ami-0f9f736071187dc6d`, Minecraft 26.4). Status: **planned**. Options 1 (region-based no-op check) and 2 (per-map schedule) were chosen on 2026-12-17; nothing is implemented yet. This records the evidence in case the journal is lost, plus the options.
+Found 2026-12-17 on prod (`i-0fd88c1dcadc4126b`, t3.medium: 2 vCPU / 4 GB, unlimited credits, AMI `ami-0f9f736071187dc6d`, Minecraft 26.4). Status: **implemented on this branch, not yet on prod**. Options 1 (region-based no-op check) and 2 (per-map schedule) were chosen and built on 2026-12-17; the prod rollout is a `docs/todo.md` item. This records the evidence in case the journal is lost, plus the options.
 
 ## Symptom
 
@@ -106,7 +106,11 @@ The first two options are the main fix: make a build cheap when nothing relevant
 
 ## Open questions
 
-- **How many region files change during a session at the base?** This decides how much option 1 helps when you're at home. The server doesn't need to be running to find out: restic backups of `default` keep file mtimes, so `restic diff <before> <after>` across a home session lists the changed `region/r.*.mca` files. Test and verify this first.
+- ~~**How many region files change during a session at the base?**~~ Answered 2026-12-17 with `restic diff --metadata` on prod `default` snapshots:
+  - Session 1 (`ca01750c` 21:16 EST → `1108d7c9` 23:05, partly at the base): 66 overworld region files, 49 changed and 17 new. That includes all 6 `mushroom` regions (x -16…-14, z 0…1). No nether or end region changed.
+  - Session 2 (`1108d7c9` → `5f7aa667` 00:20, away from the base): 40 overworld region files, 27 changed and 13 new, none inside `mushroom`.
+  - No region file had a metadata-only (`U`) change: every one listed had new content.
+  - So option 1 skips `mushroom` and the nether/end maps on an away session, but a session at the base still redraws all of `mushroom`. That is why `mushroom` also needs `schedule: daily` (option 2).
 - **How unmined decides what "changed" means.** `--force` is documented only as "Update all regions, not just the changed ones" (`docs/unmined-cli/web-render.txt`). It probably compares region mtimes with its own output, but that's unconfirmed. Option 1 doesn't depend on it.
 - **The chunk read errors near the base (76 in build #2).** Do they go away with `save-off` (option 5), or do they point at real corruption? Running `minecraftctl`/unmined with `-c` on a restored backup would tell.
 

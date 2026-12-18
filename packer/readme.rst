@@ -152,12 +152,16 @@ Systemd Units
   configs a per-world backup misses. Enabled in the AMI.
 - **minecraft-world-prune.timer** / **.service**: weekly (Sunday 04:00)
   ``minecraftctl backup prune``. Enabled in the AMI.
-- **minecraft-map-backup.timer**, **minecraft-map-build-daily@.timer**: a
-  weekly upload of every world's maps and a daily map-build fallback.
-  Installed but not enabled. The daily timer runs
+- **minecraft-map-backup.timer**: a weekly upload of every world's maps.
+  Installed but not enabled.
+- **minecraft-map-build-daily@.timer**: a daily map build, enabled per world
+  by ``world create`` / ``world register``. It runs
   ``minecraft-map-build-daily@.service``, which is the same as
   ``minecraft-map-build@.service`` but passes ``--schedule daily``, so it also
-  builds maps whose ``schedule`` is ``daily``.
+  builds maps whose ``schedule`` is ``daily``. It is deliberately not
+  ``Persistent=true``: the server is off most days, so a catch-up run would
+  start a build at nearly every boot. It only fires if the server is up at
+  midnight; otherwise daily maps are built by hand.
 - **dyndns.service**: updates the Route53 A, AAAA and SSHFP records at boot.
 - **minecraft-health.service**: one-off health check
   (``mc-healthcheck.sh``); run it by hand.

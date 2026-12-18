@@ -148,7 +148,8 @@ with ``minecraftctl map build now --schedule <trigger>``:
   15-minute ``minecraft-map-build@.timer`` (``--schedule periodic``).
 - ``daily``: skipped by the periodic build. Built by
   ``minecraft-map-build-daily@.timer`` (``--schedule daily``) and by a build
-  run by hand without ``--schedule``.
+  run by hand without ``--schedule``. The daily timer doesn't catch up missed
+  days, so it only fires if the server is up at midnight (UTC).
 - ``manual``: built only when asked for with ``--map <name>`` or ``--force``.
 
 ``--map <name>`` and ``--force`` override every map's schedule. A skipped map
