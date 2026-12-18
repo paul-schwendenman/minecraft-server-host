@@ -7,6 +7,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func makeFIFO(t *testing.T) string {
@@ -73,5 +74,38 @@ func TestFIFOSenderErrors(t *testing.T) {
 	}
 	if _, err := s.Send(strings.Repeat("x", pipeBuf)); err == nil {
 		t.Error("over-long command accepted")
+	}
+}
+
+// A server that has stopped reading: the pipe fills, and Send must fail
+// straight away rather than wait for room.
+func TestFIFOSenderFullPipe(t *testing.T) {
+	path := makeFIFO(t)
+	// Held open for reading, like systemd does, but never read
+	rd, err := syscall.Open(path, syscall.O_RDWR|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { syscall.Close(rd) })
+
+	s := &FIFOSender{Path: path}
+	line := strings.Repeat("x", 1000)
+	done := make(chan error, 1)
+	go func() {
+		for i := 0; i < 1000; i++ { // a pipe holds 64 KiB at most
+			if _, err := s.Send(line); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "isn't reading") {
+			t.Errorf("Send on a full pipe = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Send blocked on a full pipe")
 	}
 }

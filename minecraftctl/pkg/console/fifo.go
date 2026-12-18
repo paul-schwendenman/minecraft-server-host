@@ -33,28 +33,34 @@ type FIFOSender struct {
 
 // Check reports whether the FIFO is there and something is reading it.
 func (s *FIFOSender) Check() error {
-	f, err := s.open()
+	fd, err := s.open()
 	if err != nil {
 		return err
 	}
-	return f.Close()
+	return syscall.Close(fd)
 }
 
-func (s *FIFOSender) open() (*os.File, error) {
+// open returns a raw non-blocking descriptor, so a write fails rather than
+// hangs when nothing reads the FIFO (ENXIO) or the server has stopped reading
+// and the pipe is full (EAGAIN). Not an *os.File: on Linux, os registers a
+// FIFO with the runtime poller, and a write then waits for room however the
+// descriptor was opened.
+func (s *FIFOSender) open() (int, error) {
 	info, err := os.Stat(s.Path)
 	if err != nil {
-		return nil, err
+		return -1, err
 	}
 	if info.Mode()&os.ModeNamedPipe == 0 {
-		return nil, fmt.Errorf("%s isn't a FIFO", s.Path)
+		return -1, fmt.Errorf("%s isn't a FIFO", s.Path)
 	}
-	// O_NONBLOCK: fail rather than hang when nothing reads the FIFO (ENXIO)
-	// or the server has stopped reading and the pipe is full (EAGAIN).
-	f, err := os.OpenFile(s.Path, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+	fd, err := syscall.Open(s.Path, syscall.O_WRONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
 	if errors.Is(err, syscall.ENXIO) {
-		return nil, fmt.Errorf("nothing is reading %s (is the world running?)", s.Path)
+		return -1, fmt.Errorf("nothing is reading %s (is the world running?)", s.Path)
 	}
-	return f, err
+	if err != nil {
+		return -1, &os.PathError{Op: "open", Path: s.Path, Err: err}
+	}
+	return fd, nil
 }
 
 func (s *FIFOSender) Send(command string) (string, error) {
@@ -65,15 +71,22 @@ func (s *FIFOSender) Send(command string) (string, error) {
 	if len(line) > pipeBuf {
 		return "", fmt.Errorf("command too long for the console FIFO (%d bytes, max %d)", len(line), pipeBuf)
 	}
-	f, err := s.open()
+	fd, err := s.open()
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
-	if _, err := f.WriteString(line); err != nil {
-		if errors.Is(err, syscall.EAGAIN) {
-			return "", fmt.Errorf("the server isn't reading %s", s.Path)
+	defer syscall.Close(fd)
+	// Under PIPE_BUF, a write is all or nothing: never a partial line.
+	for {
+		_, err = syscall.Write(fd, []byte(line))
+		if err != syscall.EINTR {
+			break
 		}
+	}
+	if errors.Is(err, syscall.EAGAIN) {
+		return "", fmt.Errorf("the server isn't reading %s (its input is full)", s.Path)
+	}
+	if err != nil {
 		return "", fmt.Errorf("writing to %s: %w", s.Path, err)
 	}
 	return "", nil

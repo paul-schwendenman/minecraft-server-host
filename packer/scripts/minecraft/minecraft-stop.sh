@@ -6,6 +6,11 @@ set -uo pipefail
 #
 # Usage: /usr/local/libexec/minecraft/stop WORLD MAINPID
 #
+# systemd runs ExecStop even when java has already exited on its own (a crash,
+# or `stop` typed at the console), with MAINPID unset. Then there's nothing to
+# stop, and it must not write to the FIFO: systemd keeps it open across an
+# automatic restart, so the restarted server would read `stop` and shut down.
+#
 # The request goes through the world's stdin FIFO (minecraft@.socket), which
 # needs no RCON password. If the FIFO is missing or can't be written, it goes
 # over RCON as before. If neither works, it exits 0 straight away: systemd
@@ -20,6 +25,11 @@ set -uo pipefail
 WORLD="${1:-}"
 MAINPID="${2:-}"
 [[ -n "${WORLD}" ]] || { echo "Usage: /usr/local/libexec/minecraft/stop WORLD MAINPID" >&2; exit 2; }
+
+if ! [[ "${MAINPID}" =~ ^[0-9]+$ ]] || ! kill -0 "${MAINPID}" 2>/dev/null; then
+  echo "minecraft-stop: ${WORLD} isn't running (MAINPID '${MAINPID}'), nothing to stop" >&2
+  exit 0
+fi
 
 FIFO="/run/minecraft/${WORLD}.stdin"
 COMMANDS=("say SERVER SHUTTING DOWN. Saving map..." "save-all" "stop")
@@ -52,10 +62,8 @@ else
   exit 0
 fi
 
-if [[ "${MAINPID}" =~ ^[0-9]+$ ]]; then
-  while kill -0 "${MAINPID}" 2>/dev/null; do
-    sleep 1
-  done
-  log "${WORLD} exited"
-fi
+while kill -0 "${MAINPID}" 2>/dev/null; do
+  sleep 1
+done
+log "${WORLD} exited"
 exit 0

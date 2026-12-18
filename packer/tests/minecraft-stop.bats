@@ -35,8 +35,11 @@ refute_mock_called_with() {
     mkfifo "${FIFO}"
     cat "${FIFO}" > "${TEST_TEMP_DIR}/fifo.out" &
     reader=$!
+    # Stands in for java: running when the stop starts
+    sleep 1 &
+    pid=$!
 
-    run bash "$SCRIPT" default
+    run bash "$SCRIPT" default "$pid"
     wait "$reader"
 
     [ "$status" -eq 0 ]
@@ -59,7 +62,8 @@ refute_mock_called_with() {
 }
 
 @test "stop: falls back to RCON without the FIFO" {
-    run bash "$SCRIPT" default
+    sleep 1 &
+    run bash "$SCRIPT" default "$!"
 
     [ "$status" -eq 0 ]
     assert_mock_called_with "minecraftctl rcon send say SERVER SHUTTING DOWN. Saving map..."
@@ -70,8 +74,9 @@ refute_mock_called_with() {
 
 @test "stop: falls back to RCON when the FIFO isn't a FIFO" {
     touch "${FIFO}"
+    sleep 1 &
 
-    run bash "$SCRIPT" default
+    run bash "$SCRIPT" default "$!"
 
     [ "$status" -eq 0 ]
     assert_mock_called_with "minecraftctl rcon send stop"
@@ -89,6 +94,22 @@ refute_mock_called_with() {
     [[ "$output" == *"leaving it to SIGTERM"* ]]
     # gives up at the first failed RCON command
     refute_mock_called_with "rcon send stop"
+}
+
+@test "stop: does nothing when java has already exited" {
+    mkfifo "${FIFO}"
+    # Held open with nothing reading, like systemd during an automatic restart
+    exec 6<>"${FIFO}" || skip "can't open a FIFO read-write here"
+
+    for mainpid in "" 999999; do
+        run bash "$SCRIPT" default "$mainpid"
+        [ "$status" -eq 0 ]
+        [[ "$output" == *"nothing to stop"* ]]
+    done
+    exec 6<&-
+
+    refute_mock_called_with "minecraftctl"
+    refute_mock_called_with "timeout"
 }
 
 @test "stop: needs a world" {

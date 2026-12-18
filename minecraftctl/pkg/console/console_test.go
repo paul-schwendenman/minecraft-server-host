@@ -86,6 +86,25 @@ func TestSessionStopNeedsConfirmation(t *testing.T) {
 	}
 }
 
+// The server drops one leading slash itself, so no mix of slashes and
+// whitespace may hide a stop from the confirmation.
+func TestSessionStopHiddenBehindSlashes(t *testing.T) {
+	for _, line := range []string{"//stop", "/ /stop", " / / stop", "\t/\t/stop", "/ / / StOp now"} {
+		snd := &fakeSender{}
+		in := &scripted{lines: []string{line, "n"}}
+		s := &Session{Sender: snd, In: in, Out: io.Discard, Confirm: ConfirmWith(in, io.Discard)}
+		if err := s.Run(); err != nil {
+			t.Fatal(err)
+		}
+		if len(snd.sent) != 0 {
+			t.Errorf("%q sent %q without confirmation", line, snd.sent)
+		}
+	}
+	if got := normalize(" / /say  hi / there \r"); got != "say  hi / there" {
+		t.Errorf("normalize = %q", got)
+	}
+}
+
 func TestSessionStopWithoutConfirmFunc(t *testing.T) {
 	snd := &fakeSender{}
 	if err := (&Session{Sender: snd, In: &scripted{lines: []string{"STOP"}}, Out: io.Discard}).Run(); err != nil {

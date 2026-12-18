@@ -205,6 +205,9 @@ Helper Scripts
   the world's stdin FIFO, or sends them over RCON if the FIFO is unavailable,
   then waits for java to exit, so a clean stop exits 0. If neither works, it
   leaves the stop to systemd's SIGTERM (the JVM still saves; exit 143).
+  It does nothing when java has already exited (a crash, or ``stop`` typed
+  at the console): systemd runs ``ExecStop`` then too, and a ``stop`` left in
+  the FIFO would shut down the server ``Restart=`` brings back.
   Installed as ``/usr/local/libexec/minecraft/stop``.
 - **backup-maps.sh**: uploads a world's maps to the S3 map bucket.
 - **autoshutdown.sh**: the idle check behind ``autoshutdown.timer``.
