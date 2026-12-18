@@ -791,13 +791,18 @@ var mapBuildStopCmd = &cobra.Command{
 
 var mapBuildEnableCmd = &cobra.Command{
 	Use:   "enable <world>",
-	Short: "Enable the map build timer",
-	Long: "Enable the map build timer. It runs while the world is running. " +
-		"The timer requires the world's server, so it's only started now if that world is already running; " +
+	Short: "Enable the map build timers (periodic and daily)",
+	Long: "Enable the map build timers. The daily timer is enabled and started. " +
+		"The periodic timer runs while the world is running. " +
+		"It requires the world's server, so it's only started now if that world is already running; " +
 		"starting it for a stopped world would start a second world alongside the running one.",
 	Args:              cobra.ExactArgs(1),
 	ValidArgsFunction: worldCompletionFunc,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		daily := systemd.FormatUnitName("minecraft-map-build-daily", args[0], systemd.UnitTimer)
+		if err := systemd.EnableNow(daily); err != nil {
+			return err
+		}
 		timer := systemd.FormatUnitName("minecraft-map-build", args[0], systemd.UnitTimer)
 		if err := systemd.Enable(timer); err != nil {
 			return err
@@ -814,12 +819,15 @@ var mapBuildEnableCmd = &cobra.Command{
 
 var mapBuildDisableCmd = &cobra.Command{
 	Use:               "disable <world>",
-	Short:             "Disable the map build timer",
+	Short:             "Disable the map build timers (periodic and daily)",
 	Args:              cobra.ExactArgs(1),
 	ValidArgsFunction: worldCompletionFunc,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		timer := systemd.FormatUnitName("minecraft-map-build", args[0], systemd.UnitTimer)
-		return systemd.Disable(timer)
+		daily := systemd.FormatUnitName("minecraft-map-build-daily", args[0], systemd.UnitTimer)
+		// The daily timer isn't tied to the world, so stop it too or it keeps
+		// firing until the next boot
+		return errors.Join(systemd.Disable(timer), systemd.Disable(daily), systemd.Stop(daily))
 	},
 }
 

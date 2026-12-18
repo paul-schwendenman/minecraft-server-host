@@ -205,6 +205,16 @@ func TestWorldTimers(t *testing.T) {
 		assertStatus(t, results, "timers beta", Pass)
 		assertStatus(t, results, "timers alpha", Warn)
 	})
+	t.Run("daily map-build timer must be active for a stopped world", func(t *testing.T) {
+		f := newFakeServer(t)
+		f.activeState["minecraft-map-build-daily@beta.timer"] = "inactive"
+		assertStatus(t, Run(f.env(t)), "timers beta", Warn)
+	})
+	t.Run("daily map-build timer not enabled fails", func(t *testing.T) {
+		f := newFakeServer(t)
+		f.unitStates["minecraft-map-build-daily@beta.timer"] = "disabled"
+		assertStatus(t, Run(f.env(t)), "timers beta", Fail)
+	})
 }
 
 func TestRcon(t *testing.T) {

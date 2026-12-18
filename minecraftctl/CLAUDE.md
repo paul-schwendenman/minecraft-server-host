@@ -40,14 +40,14 @@ The CLI includes systemd service management commands for controlling Minecraft s
 **World service commands:**
 - `world status|start|stop|restart|enable|disable <world>` - Control `minecraft@<world>.service`
 - `world switch <world>` - Stop the running world and start another (`pkg/worlds/switch.go`); distinct exit codes per outcome. `start`/`restart` refuse while another world runs
-- `world create <world> --version <v> [--dry-run]` - Create a world dir; `worlds.PlanCreateWorld` lists the steps (dirs, symlink, files, chown, timers) and `--dry-run` prints them without running them
+- `world create <world> --version <v> [--dry-run]` - Create a world dir; `worlds.PlanCreateWorld` lists the steps (dirs, symlink, files, chown, timers: `worlds.WorldTimers`; periodic map-build enable-only, daily map-build + backups enable --now) and `--dry-run` prints them without running them
 - `world logs <world>` - View logs via journalctl (`-f` to follow, `-n` for lines)
 - `world backup status|start|stop|enable|disable|logs <world>` - Control `minecraft-world-backup@<world>`
 
 **Map service commands:**
 - `map config cat|show <world>` - Print the raw `map-config.yml` (`config get` prints the parsed config with defaults applied)
 - `map build now <world>` - Build maps immediately (`--dry-run`: print each map's full/ranges/skip plan and reason via `Builder.Plan`, no lock, no render). `--schedule periodic|daily` names the trigger; each map's `schedule` (`periodic` default, `daily`, `manual`) is filtered in `planMap` via `scheduleSkip`: periodic skips daily+manual, daily and unset skip manual; `--map`/`--force` override. Skipped maps' manifests are untouched
-- `map build status|start|stop|enable|disable|logs <world>` - Control `minecraft-map-build@<world>` (status/stop/logs also cover `minecraft-map-build-daily@<world>`; start runs the periodic service)
+- `map build status|start|stop|enable|disable|logs <world>` - Control `minecraft-map-build@<world>` (status/stop/logs/enable/disable also cover `minecraft-map-build-daily@<world>`; start runs the periodic service; enable starts the daily timer, disable stops it)
 - `map clean <world> [map] [--dry-run]` - Remove tiles not in each map's rendered format, plus map dirs not in `map-config.yml` (`pkg/maps/clean.go`). `build` does the tile part itself after a successful full render on an `imageformat` change
 - `map backup status|start|stop|enable|disable|logs <world>` - Control `minecraft-map-backup@<world>`
 

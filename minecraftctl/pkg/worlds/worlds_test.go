@@ -29,6 +29,7 @@ func TestEnableWorldTimers(t *testing.T) {
 		t.Errorf("enable = %v, want %v", enabled, want)
 	}
 	wantNow := []string{
+		"minecraft-map-build-daily@survival.timer",
 		"minecraft-world-backup@survival.timer",
 		"minecraft-map-backup@survival.timer",
 	}
