@@ -97,7 +97,7 @@ func runConsole(cmd *cobra.Command, args []string) error {
 		world = args[0]
 	}
 
-	sender, where, err := pickConsoleSender(cfg, onServer, world)
+	sender, where, err := pickConsoleSender(cfg, running, world)
 	if err != nil {
 		return err
 	}
@@ -175,11 +175,17 @@ func runConsole(cmd *cobra.Command, args []string) error {
 
 // pickConsoleSender connects the transport --via asks for and describes
 // where it goes.
-func pickConsoleSender(cfg *config.GlobalConfig, onServer bool, world string) (console.Sender, string, error) {
+func pickConsoleSender(cfg *config.GlobalConfig, running []string, world string) (console.Sender, string, error) {
+	onServer := len(running) > 0
 	rconAt := fmt.Sprintf("%s:%d", cfg.Rcon.Host, cfg.Rcon.Port)
 	fifo := func() (console.Sender, string, error) {
 		if world == "" {
 			return nil, "", fmt.Errorf("no world is running, so there's no stdin FIFO to write to")
+		}
+		// A stopped world's socket can still be listening (after `stop` was
+		// typed at its console), and a write to it would start the world.
+		if !slices.Contains(running, world) {
+			return nil, "", fmt.Errorf("world %s isn't running; not writing to its stdin FIFO, which would start it", world)
 		}
 		f := &console.FIFOSender{Path: consoleFIFOPath(world)}
 		if err := f.Check(); err != nil {

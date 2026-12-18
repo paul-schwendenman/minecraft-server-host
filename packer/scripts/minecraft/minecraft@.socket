@@ -1,10 +1,16 @@
 [Unit]
 Description=Minecraft Server %i console input
-# Started by minecraft@%i.service (Requires=), never on its own. BindsTo:
-# stop along with the world however it stops, including on its own after a
-# `stop` typed at the console. A socket left listening would start the world
-# again on the next write to the FIFO.
-BindsTo=minecraft@%i.service
+# Started by minecraft@%i.service (Requires=), never on its own. PartOf: an
+# explicit stop or restart of the world takes the socket with it, and an
+# automatic restart after a crash cycles it, which discards anything left in
+# the FIFO. Not BindsTo: that stops the socket the moment java dies, and the
+# service's Requires= then turns it into a stop job that cancels Restart=.
+#
+# The cost: after java exits on its own (`stop` typed at the console), the
+# socket keeps listening, and a write to the FIFO starts the world again.
+# `minecraftctl console` won't write to a stopped world's FIFO; only a
+# by-hand write can do it.
+PartOf=minecraft@%i.service
 
 [Socket]
 # The server's stdin. systemd holds the FIFO open, so java never reads EOF and

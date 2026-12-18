@@ -221,3 +221,21 @@ func TestConsoleViaFIFONoWorld(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// A stopped world's socket may still be listening, and a write would start
+// the world: the console won't write to it, even when asked by name.
+func TestConsoleViaFIFOStoppedWorld(t *testing.T) {
+	stubConsoleServer(t, []string{"other"})
+	written := serveFIFO(t, "default")
+	setupWorldTestConfig(t, t.TempDir())
+	consoleVia = "fifo"
+	withStdin(t, "list\n")
+
+	err := ConsoleCmd.RunE(ConsoleCmd, []string{"default"})
+	if err == nil || !strings.Contains(err.Error(), "isn't running") {
+		t.Errorf("err = %v", err)
+	}
+	if got := written(); len(got) != 0 {
+		t.Errorf("FIFO got %q", got)
+	}
+}

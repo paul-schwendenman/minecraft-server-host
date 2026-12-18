@@ -15,11 +15,11 @@ RCON is the main transport because it's TCP and works from another machine (over
 - Holds a shared flock on `/run/minecraft-console.lock` while it runs locally. autoshutdown skips shutdown while any console holds it. The file comes from tmpfiles.d. Several consoles can be open at once.
 - Remote use goes through the existing `--rcon-host/--rcon-port/--rcon-password` flags (or the `RCON_*` env vars).
 
-### Phase 2: stdin FIFO (built, not yet tried on an instance)
-- `minecraft@.socket` with `ListenFIFO=/run/minecraft/%i.stdin` (0660, group minecraft). The service has `Requires=`/`Sockets=` on it and `StandardInput=socket`, with output set back to the journal. The socket has `BindsTo=` on the service, so it stops however the world stops; if it kept listening, a write would start the world again.
+### Phase 2: stdin FIFO (done, tested on the test instance)
+- `minecraft@.socket` with `ListenFIFO=/run/minecraft/%i.stdin` (0660, group minecraft). The service has `Requires=`/`Sockets=` on it and `StandardInput=socket`, with output set back to the journal. The socket has `PartOf=` on the service. `BindsTo=` was tried first and broke crash recovery on the test instance: it stopped the socket when java died, and `Requires=` turned that into a stop job that cancelled `Restart=`. With `PartOf=`, a socket left listening after a `stop` typed at the console would start the world on the next write, so the console refuses to write to a stopped world's FIFO.
 - ExecStop is `/usr/local/libexec/minecraft/stop %i $MAINPID` (`minecraft-stop.sh`). It writes say/save-all/stop to the FIFO (RCON if that fails), then waits for java to exit, so a clean stop exits 0 instead of 143. SIGTERM stays as the last resort.
 - The console has `--via auto|rcon|fifo`. `auto` uses RCON and falls back to the FIFO on the instance when RCON can't connect. With the FIFO, answers only show up in the log.
-- To check on the test instance: socket and service ordering for the template, that `stop` typed through the FIFO takes down the socket too (`BindsTo=`), and what `systemctl stop` logs now.
+- Known gap: provisioning the new unit onto a box with a world already running breaks that world's ExecStop/ExecStopPost ("Expected exactly one socket") until it's restarted. AMI builds aren't affected.
 
 ### Phase 3: events from the journal
 - Parse the tail into events: ready, join, leave, death, chat, lag.

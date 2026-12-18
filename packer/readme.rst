@@ -118,7 +118,8 @@ Systemd Units
 - **minecraft@.service**: template unit for running a Minecraft world
   (one world = one unit). Its stdin is a FIFO,
   ``/run/minecraft/<world>.stdin``, from **minecraft@.socket**, which it
-  starts and which stops with it (``BindsTo=``). Lines written there (group
+  starts and which stops or restarts with it (``PartOf=``; not ``BindsTo=``,
+  which would cancel ``Restart=`` after a crash). Lines written there (group
   ``minecraft``) reach the server as if typed at its console;
   ``minecraftctl console --via fifo`` uses it. ``ExecStop`` runs ``stop``
   (below). A drop-in
