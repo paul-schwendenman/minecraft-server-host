@@ -2,9 +2,11 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -76,8 +78,10 @@ there. Useful to shrink a world, or to get new-version terrain in areas nobody
 built in.
 
 By default this is a dry run: it prints what would be pruned and changes
-nothing. --apply prunes: it refuses while minecraft@<world>.service is running,
-takes a restic backup of the world first (unless --skip-backup), then rewrites
+nothing. --apply prunes: it refuses unless minecraft@<world>.service is
+inactive or failed (any other state, or a systemctl error, is a refusal; with
+no systemctl installed it relies on session.lock alone), holds the world's
+session.lock for the whole run so no server can open it, takes a restic backup of the world first (unless --skip-backup), then rewrites
 each affected region file with only the kept chunks (copied byte-for-byte) and
 deletes region files left empty. The same chunks are removed from the matching
 entities/ and poi/ files. Unreadable chunks are never pruned.
@@ -104,10 +108,13 @@ func runWorldPrune(cmd *cobra.Command, args []string) error {
 	switch {
 	case pruneDimension == "all":
 		dims = chunks.Dimensions
-	case chunks.KnownDimension(pruneDimension):
-		dims = []string{pruneDimension}
 	default:
-		return fmt.Errorf("unknown dimension %q (want overworld, nether, end or all)", pruneDimension)
+		// Canonical name, so "0" gets the overworld's spawn protection
+		name, ok := chunks.CanonicalDimension(pruneDimension)
+		if !ok {
+			return fmt.Errorf("unknown dimension %q (want overworld, nether, end or all)", pruneDimension)
+		}
+		dims = []string{name}
 	}
 	var boxes []chunks.BlockBox
 	for _, s := range pruneKeep {
@@ -124,14 +131,19 @@ func runWorldPrune(cmd *cobra.Command, args []string) error {
 	}
 
 	if pruneApply {
-		unit := systemd.FormatUnitName("minecraft", world, systemd.UnitService)
-		active, err := systemd.IsActive(unit)
+		if err := checkWorldStopped(cmd.ErrOrStderr(), world); err != nil {
+			return err
+		}
+		// Hold Minecraft's own session.lock through planning, backup and
+		// rewrite, so a server can't open the world part way through.
+		release, err := worlds.AcquireSessionLock(saveDir)
+		if errors.Is(err, worlds.ErrWorldInUse) {
+			return fmt.Errorf("%w; stop it first (minecraftctl world stop %s)", err, world)
+		}
 		if err != nil {
-			return fmt.Errorf("can't tell whether %s is running (%v); stop it before pruning", unit, err)
+			return err
 		}
-		if active {
-			return fmt.Errorf("%s is running; stop it first (minecraftctl world stop %s)", unit, world)
-		}
+		defer release()
 	}
 
 	report := &pruneReport{
@@ -198,6 +210,30 @@ func runWorldPrune(cmd *cobra.Command, args []string) error {
 	}
 	printPruneReport(out, report)
 	return nil
+}
+
+// checkWorldStopped returns nil only when minecraft@<world> is positively
+// stopped (ActiveState inactive or failed). Any other state, including
+// activating/deactivating, or a systemctl failure, is a refusal. A machine
+// with no systemctl at all (e.g. a local copy on macOS) is allowed, relying
+// on session.lock alone, with a note on stderr.
+func checkWorldStopped(stderr io.Writer, world string) error {
+	unit := systemd.FormatUnitName("minecraft", world, systemd.UnitService)
+	state, err := systemd.ActiveState(unit)
+	if errors.Is(err, exec.ErrNotFound) {
+		fmt.Fprintf(stderr, "systemctl not found; not checking %s (relying on session.lock)\n", unit)
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("can't tell whether %s is stopped (%v); refusing to prune", unit, err)
+	}
+	switch state {
+	case "inactive", "failed":
+		return nil
+	case "active":
+		return fmt.Errorf("%s is running; stop it first (minecraftctl world stop %s)", unit, world)
+	}
+	return fmt.Errorf("%s is %s, not stopped; wait for it to stop (minecraftctl world stop %s)", unit, state, world)
 }
 
 // backupToStderr runs pruneBackup with stdout pointed at stderr, so restic's

@@ -42,7 +42,7 @@ The CLI includes systemd service management commands for controlling Minecraft s
 - `world switch <world>` - Stop the running world and start another (`pkg/worlds/switch.go`); distinct exit codes per outcome. `start`/`restart` refuse while another world runs
 - `world create <world> --version <v> [--dry-run]` - Create a world dir; `worlds.PlanCreateWorld` lists the steps (dirs, symlink, files, chown, timers) and `--dry-run` prints them without running them
 - `world chunks <world> [--dimension overworld|nether|end] [--json]` - Read-only: scan region files and bucket chunks by InhabitedTime (count, %, size), plus region count and unreadable chunks (`pkg/chunks`)
-- `world prune <world> [--max-inhabited 5m] [--dimension overworld|nether|end|all] [--keep-radius 256] [--keep x1,z1,x2,z2] [--apply] [--skip-backup] [--json]` - Delete chunks with InhabitedTime under the threshold. Dry run unless `--apply`; protects chunks near spawn (`level.dat`) and in `--keep` boxes; unreadable chunks kept. `--apply` refuses while `minecraft@<world>` is active (or unknown), runs a restic backup first, then `chunks.ApplyPlan` rewrites region/entities/poi files (planning in `pkg/chunks/prune.go` is pure; rewriting in `rewrite.go`)
+- `world prune <world> [--max-inhabited 5m] [--dimension overworld|nether|end|all] [--keep-radius 256] [--keep x1,z1,x2,z2] [--apply] [--skip-backup] [--json]` - Delete chunks with InhabitedTime under the threshold. Dry run unless `--apply`; protects chunks near spawn (`level.dat`) and in `--keep` boxes; unreadable chunks kept. `--apply` requires `minecraft@<world>` ActiveState exactly `inactive`/`failed` (`systemd.ActiveState`, fails closed; if `systemctl` isn't installed at all it proceeds on the lock alone with a stderr note), then holds the save's `session.lock` (`worlds.AcquireSessionLock`: fcntl F_SETLK like Java's FileChannel.tryLock, not flock; never written; nothing else in the process may open that file while held) through planning, backup and rewrite, runs a restic backup first, then `chunks.ApplyPlan` rewrites region/entities/poi files (planning in `pkg/chunks/prune.go` is pure; rewriting in `rewrite.go`)
 - `world logs <world>` - View logs via journalctl (`-f` to follow, `-n` for lines)
 - `world backup status|start|stop|enable|disable|logs <world>` - Control `minecraft-world-backup@<world>`
 
@@ -66,7 +66,7 @@ The CLI includes systemd service management commands for controlling Minecraft s
 
 | Package | Purpose |
 |---------|---------|
-| `pkg/worlds` | World management, symlinks, systemd services |
+| `pkg/worlds` | World management, symlinks, systemd services; `AcquireSessionLock` (Minecraft's session.lock) |
 | `pkg/jars` | JAR downloads, checksums |
 | `pkg/maps` | Map building with uNmINeD |
 | `pkg/rcon` | RCON client |
