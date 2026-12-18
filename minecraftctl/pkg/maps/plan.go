@@ -59,9 +59,16 @@ type planInput struct {
 	defaults       config.MapDefaults
 	renderedFormat string    // from unmined.map.properties.js, "" if unknown
 	manifest       *Manifest // nil if missing or unreadable
-	worldMtime     int64
-	force          bool
-	rangesOnly     bool
+	// regionMtime is the newest mtime (Unix seconds) of the region files the
+	// map draws: those overlapping its crop, or every one in its dimension
+	regionMtime int64
+	// changedRegions counts those region files newer than the manifest's
+	// last render
+	changedRegions int
+	// regionErr is set when the region files couldn't be read
+	regionErr  error
+	force      bool
+	rangesOnly bool
 }
 
 // decideMap picks full/ranges/skip for one map. It does no IO.
@@ -139,9 +146,14 @@ func decideMap(in planInput) (MapPlan, error) {
 		p.Action = ActionFull
 		p.Reason = fmt.Sprintf("crop changed (%s→%s)", cropLabel(in.manifest.Crop), cropLabel(crop))
 		p.Force = true
-	case in.manifest.LastRenderedEpoch < in.worldMtime:
+	case in.regionErr != nil:
 		p.Action = ActionFull
-		p.Reason = "world changed since last render"
+		p.Reason = fmt.Sprintf("can't check region files (%v)", in.regionErr)
+	case in.manifest.LastRenderedEpoch <= in.regionMtime:
+		// The render start time is stored, so a region saved during the
+		// last render counts as changed
+		p.Action = ActionFull
+		p.Reason = fmt.Sprintf("%d region file(s) changed since last render", in.changedRegions)
 	}
 	if p.Action == ActionFull {
 		all()
@@ -212,24 +224,91 @@ func (p MapPlan) rangeForced(i int) bool {
 	return p.Force || (i < len(p.forced) && p.forced[i])
 }
 
+// ValidateScheduleTrigger checks a build's --schedule value: periodic, daily,
+// or "" for a build run by hand
+func ValidateScheduleTrigger(trigger string) error {
+	switch trigger {
+	case "", config.SchedulePeriodic, config.ScheduleDaily:
+		return nil
+	}
+	return fmt.Errorf("invalid schedule %q: must be periodic or daily", trigger)
+}
+
+// scheduleSkip reports whether a build started by trigger ("periodic",
+// "daily", or "" for a build run by hand) leaves a map with the given
+// schedule alone, and the plan reason if so. Selecting the map by name or
+// --force overrides the schedule. It does no IO.
+func scheduleSkip(schedule, trigger string, selected, force bool) (string, bool, error) {
+	if !config.ValidSchedule(schedule) {
+		return "", false, fmt.Errorf("unknown schedule %q: must be periodic, daily or manual", schedule)
+	}
+	if selected || force {
+		return "", false, nil
+	}
+	switch schedule {
+	case config.ScheduleManual:
+		return "schedule: manual", true, nil
+	case config.ScheduleDaily:
+		if trigger == config.SchedulePeriodic {
+			return "schedule: daily", true, nil
+		}
+	}
+	return "", false, nil
+}
+
 // planMap reads a map's rendered format and manifest and decides what to do
-func planMap(mapDef config.MapDefinition, defaults config.MapDefaults, worldDir, worldMapsDir string, worldMtime int64, opts BuildOptions) (MapPlan, error) {
+func planMap(mapDef config.MapDefinition, defaults config.MapDefaults, worldDir, worldMapsDir string, opts BuildOptions) (MapPlan, error) {
 	outputSubdir := mapDef.OutputSubdir
 	if outputSubdir == "" {
 		outputSubdir = mapDef.Name
 	}
 	mapOutput := filepath.Join(worldMapsDir, outputSubdir)
 
+	// A map this trigger doesn't build is skipped before anything is read,
+	// and its manifest is left alone
+	reason, skip, err := scheduleSkip(mapDef.Schedule, opts.Schedule, opts.MapName != "", opts.Force)
+	if err != nil {
+		return MapPlan{Map: mapDef.Name}, err
+	}
+	if skip {
+		return MapPlan{
+			Map:       mapDef.Name,
+			Action:    ActionSkip,
+			Reason:    reason,
+			mapDef:    mapDef,
+			defaults:  defaults,
+			worldDir:  worldDir,
+			mapOutput: mapOutput,
+		}, nil
+	}
+
 	var manifest *Manifest
 	if m, err := readManifest(filepath.Join(mapOutput, "manifest.json")); err == nil {
 		manifest = m
 	}
+
+	// level.dat changes on every save, so whether the map needs rendering
+	// goes by the region files it draws instead
+	var since int64
+	if manifest != nil {
+		since = manifest.LastRenderedEpoch
+	}
+	var regionMtime int64
+	var changedRegions int
+	bounds, regionErr := mapRegionBounds(mapDef)
+	if regionErr == nil {
+		regionDir, _ := findRegionDir(worldDir, mapDef.Dimension)
+		regionMtime, changedRegions, regionErr = regionChanges(regionDir, bounds, since)
+	}
+
 	p, err := decideMap(planInput{
 		mapDef:         mapDef,
 		defaults:       defaults,
 		renderedFormat: renderedImageFormat(mapOutput),
 		manifest:       manifest,
-		worldMtime:     worldMtime,
+		regionMtime:    regionMtime,
+		changedRegions: changedRegions,
+		regionErr:      regionErr,
 		force:          opts.Force,
 		rangesOnly:     opts.RangesOnly,
 	})
@@ -244,14 +323,16 @@ func planMap(mapDef config.MapDefinition, defaults config.MapDefaults, worldDir,
 // planned (--ranges-only on a format change), it returns an error naming
 // each one.
 func (b *Builder) Plan(opts BuildOptions) ([]MapPlan, error) {
+	if err := ValidateScheduleTrigger(opts.Schedule); err != nil {
+		return nil, err
+	}
 	worldPath := filepath.Join(b.worldsDir, opts.WorldName)
 	mapConfig, err := config.LoadMapConfig(worldPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load map config: %w", err)
 	}
 	worldDir := filepath.Join(worldPath, "world")
-	worldStat, err := os.Stat(filepath.Join(worldDir, "level.dat"))
-	if err != nil {
+	if _, err := os.Stat(filepath.Join(worldDir, "level.dat")); err != nil {
 		return nil, fmt.Errorf("failed to stat level.dat: %w", err)
 	}
 	worldMapsDir := filepath.Join(b.mapsDir, opts.WorldName)
@@ -262,7 +343,7 @@ func (b *Builder) Plan(opts BuildOptions) ([]MapPlan, error) {
 		if opts.MapName != "" && mapDef.Name != opts.MapName {
 			continue
 		}
-		p, err := planMap(mapDef, mapConfig.Defaults, worldDir, worldMapsDir, worldStat.ModTime().Unix(), opts)
+		p, err := planMap(mapDef, mapConfig.Defaults, worldDir, worldMapsDir, opts)
 		if err != nil {
 			errs = append(errs, fmt.Sprintf("map %s: %v", mapDef.Name, err))
 			continue

@@ -1,11 +1,13 @@
 [Unit]
-Description=Daily map build for %i (fallback when server not running)
+Description=Daily map build for %i
 
 [Timer]
+# No Persistent=true: the server is off most days, so catching up a missed
+# run would start a build at nearly every boot, while players are joining.
+# Otherwise daily maps are only built by hand (map build now).
 OnCalendar=daily
-Persistent=true
 RandomizedDelaySec=10min
-Unit=minecraft-map-build@%i.service
+Unit=minecraft-map-build-daily@%i.service
 
 [Install]
 WantedBy=timers.target

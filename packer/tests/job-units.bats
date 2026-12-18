@@ -6,6 +6,7 @@ load test_helper
 
 JOB_UNITS=(
     minecraft/maps/minecraft-map-build@.service
+    minecraft/maps/minecraft-map-build-daily@.service
     minecraft/maps/minecraft-map-backup@.service
     minecraft/maps/minecraft-map-backup.service
     minecraft/worlds/minecraft-world-backup@.service

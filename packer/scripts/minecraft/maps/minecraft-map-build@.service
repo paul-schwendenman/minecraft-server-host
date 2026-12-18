@@ -26,6 +26,7 @@ TimeoutStartSec=6h
 ExecStartPre=-/usr/local/bin/minecraftctl rcon send "say Saving world before map build..."
 ExecStartPre=-/usr/local/bin/minecraftctl rcon send "save-all"
 
-# Build the maps, then the world's manifests and the aggregate index
-ExecStart=/usr/local/bin/minecraftctl map build now %i
+# Build the periodic maps (not daily or manual ones; see the schedule field in
+# map-config.yml), then the world's manifests and the aggregate index
+ExecStart=/usr/local/bin/minecraftctl map build now %i --schedule periodic
 ExecStartPost=/usr/local/bin/minecraftctl map manifest %i --update-index

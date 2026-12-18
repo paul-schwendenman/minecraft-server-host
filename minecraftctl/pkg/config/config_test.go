@@ -167,6 +167,7 @@ maps:
   - name: caves
     dimension: overworld
     output_subdir: caves
+    schedule: daily
 `
 		if err := os.WriteFile(filepath.Join(dir, "map-config.yml"), []byte(content), 0644); err != nil {
 			t.Fatalf("Failed to write test config: %v", err)
@@ -175,6 +176,12 @@ maps:
 		mapConfig, err := LoadMapConfig(dir)
 		if err != nil {
 			t.Fatalf("LoadMapConfig failed: %v", err)
+		}
+		if got := mapConfig.Maps[2].Schedule; got != "daily" {
+			t.Errorf("caves schedule = %q, want daily", got)
+		}
+		if got := mapConfig.Maps[0].EffectiveSchedule(); got != "periodic" {
+			t.Errorf("overworld effective schedule = %q, want periodic", got)
 		}
 
 		// Check defaults
@@ -509,6 +516,24 @@ func TestValidateMapConfig(t *testing.T) {
 		errs := ValidateMapConfig(mapConfig)
 		if len(errs) != 1 || errs[0] != "maps[1].crop.radius must be > 0" {
 			t.Errorf("errs = %v, want only maps[1].crop.radius", errs)
+		}
+	})
+
+	t.Run("schedule", func(t *testing.T) {
+		mapConfig := &MapConfig{
+			Defaults: MapDefaults{ChunkProcessors: 1},
+			Maps: []MapDefinition{
+				{Name: "unset", Dimension: "overworld"},
+				{Name: "periodic", Dimension: "overworld", Schedule: "periodic"},
+				{Name: "daily", Dimension: "overworld", Schedule: "daily"},
+				{Name: "manual", Dimension: "overworld", Schedule: "manual"},
+				{Name: "bad", Dimension: "overworld", Schedule: "hourly"},
+			},
+		}
+		errs := ValidateMapConfig(mapConfig)
+		want := "maps[4] (bad): schedule must be one of: periodic, daily, manual (got: hourly)"
+		if len(errs) != 1 || errs[0] != want {
+			t.Errorf("errs = %v, want only %q", errs, want)
 		}
 	})
 

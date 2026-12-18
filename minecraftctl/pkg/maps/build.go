@@ -57,6 +57,10 @@ type BuildOptions struct {
 	NoLock      bool          // Disable file locking
 	NonBlocking bool          // Exit immediately if lock is held
 	LogLevel    string        // unmined log level (verbose, debug, information, warning, error, fatal)
+	// Schedule is the trigger that started the build: "periodic" or "daily"
+	// from the systemd timers, "" for a build run by hand. It decides which
+	// maps' schedules are built; MapName and Force override it.
+	Schedule string
 }
 
 // Build builds maps for a world according to its map-config.yml
@@ -122,10 +126,9 @@ func (b *Builder) buildMap(
 	defaults config.MapDefaults,
 	worldDir string,
 	worldMapsDir string,
-	worldMtime int64,
 	opts BuildOptions,
 ) error {
-	p, err := planMap(mapDef, defaults, worldDir, worldMapsDir, worldMtime, opts)
+	p, err := planMap(mapDef, defaults, worldDir, worldMapsDir, opts)
 	if err != nil {
 		return err
 	}
@@ -141,7 +144,7 @@ func (b *Builder) runPlan(p MapPlan, opts BuildOptions) error {
 
 	switch p.Action {
 	case ActionSkip:
-		log.Info().Str("map", p.Map).Str("reason", p.Reason).Msg("map is up to date, skipping")
+		log.Info().Str("map", p.Map).Str("reason", p.Reason).Msg("skipping map")
 		return nil
 	case ActionFull:
 		log.Info().Str("map", p.Map).Str("reason", p.Reason).Msg("rendering the whole map")
@@ -228,6 +231,10 @@ func (b *Builder) runPlan(p MapPlan, opts BuildOptions) error {
 		propsMode = st.Mode().Perm()
 	}
 
+	// The manifest records when the render started, not when it ended: a
+	// region saved during the render is newer than this and renders next time
+	started := time.Now()
+
 	hashes := map[string]string{}
 	rangeFailed := false
 	for _, i := range p.rangeIdx {
@@ -261,8 +268,7 @@ func (b *Builder) runPlan(p MapPlan, opts BuildOptions) error {
 	}
 
 	// Update manifest
-	now := time.Now()
-	m := Manifest{LastRendered: now.Format(time.RFC3339), LastRenderedEpoch: now.Unix(), Crop: crop, RangeHashes: hashes}
+	m := Manifest{LastRendered: started.Format(time.RFC3339), LastRenderedEpoch: started.Unix(), Crop: crop, RangeHashes: hashes}
 	if err := b.writeBuildManifest(mapOutput, opts.WorldName, mapDef, m); err != nil {
 		return err
 	}

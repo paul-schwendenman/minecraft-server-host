@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/paul/minecraftctl/pkg/config"
 )
@@ -53,7 +52,7 @@ func TestDecideMapCropChanges(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := tt.manifest
-			p, err := decideMap(planInput{mapDef: tt.mapDef, defaults: defaults, renderedFormat: "webp", manifest: &m, worldMtime: 900})
+			p, err := decideMap(planInput{mapDef: tt.mapDef, defaults: defaults, renderedFormat: "webp", manifest: &m, regionMtime: 900})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -86,7 +85,7 @@ func TestBuildMapCropLimitsBaseRender(t *testing.T) {
 	mapDef := config.MapDefinition{Name: "mushroom", Dimension: "overworld", Zoomin: intp(3),
 		Crop: &config.MapCrop{Center: [2]int{-7424, 576}, Radius: 384}}
 	b := &Builder{unminedPath: "unmined-cli"}
-	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, time.Now().Unix(), BuildOptions{WorldName: "w", LogLevel: "warning"}); err != nil {
+	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, BuildOptions{WorldName: "w", LogLevel: "warning"}); err != nil {
 		t.Fatalf("buildMap: %v", err)
 	}
 	if len(calls) != 1 {
@@ -106,7 +105,7 @@ func TestBuildMapCropLimitsBaseRender(t *testing.T) {
 
 	// Same crop, unchanged world: nothing renders
 	calls = nil
-	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, 0, BuildOptions{WorldName: "w"}); err != nil {
+	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, BuildOptions{WorldName: "w"}); err != nil {
 		t.Fatal(err)
 	}
 	if len(calls) != 0 {
@@ -162,7 +161,7 @@ func TestBuildMapCropClipsRanges(t *testing.T) {
 			{Name: "far", Center: [2]int{5000, 5000}, Radius: 300, Zoomin: intp(5)},
 		}}
 	b := &Builder{unminedPath: "unmined-cli"}
-	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, time.Now().Unix(), BuildOptions{WorldName: "w", LogLevel: "warning"}); err != nil {
+	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, BuildOptions{WorldName: "w", LogLevel: "warning"}); err != nil {
 		t.Fatalf("buildMap: %v", err)
 	}
 	if len(calls) != 2 {
