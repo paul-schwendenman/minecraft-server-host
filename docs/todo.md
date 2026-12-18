@@ -5,11 +5,11 @@ Outstanding work, roughly in priority order. Details live in the linked plans.
 ## Now
 
 - [ ] **Confirm autoshutdown powers off after the last SSH logout**: the new sshd-title check (`ami-0364c0b1da0d06f88`) skipped shutdown during SSH sessions on test and prod (2026-10-12). Test stopped after logout, but EC2 shows "User initiated" either way. On its next boot, `journalctl -b -1 -t autoshutdown` should end with a "shutting down now" line.
-- [ ] **Autoshutdown hard backstop**, layers 1–3 ([autoshutdown-review.md](plans/autoshutdown-review.md#deferred-hard-backstop-not-implemented)):
-  - [ ] `max-uptime.timer`: powers off after N hours no matter what (suggested 12h)
+- [ ] **Autoshutdown hard backstop**, layers 1–3, minus max uptime ([autoshutdown-review.md](plans/autoshutdown-review.md#deferred-hard-backstop-not-implemented)):
+  - Declined 2026-12-17: `max-uptime.timer` (power off after N hours no matter what). Stuck jobs are handled with `RuntimeMaxSec=` on the job units instead.
   - [ ] Boot watchdog: power off if RCON isn't answering 30–45 min after boot
   - Hardening is done (2026-10-10). Known gaps: the `StartLimitBurst` limit counts manual and `world switch` starts too (a 6th start inside 10 min needs `systemctl reset-failed`), and a world that crashes 2+ min after each start still loops.
-  - Open decisions: the cap value, and whether the watchdog skips shutdown while someone is SSH'd in
+  - Open decision: whether the watchdog skips shutdown while someone is SSH'd in
 - [ ] **Remove the legacy uid remaps** (`TODO`s in `mount-ebs.sh` and on `LegacyIDs` in `minecraftctl/pkg/backup/backup.go`):
   - [ ] `mount-ebs.sh`: ready to remove. Test and prod both booted on a 25565 AMI on 2026-10-12 and have no 996/997 files left. Keep it only if a volume might be restored from an EBS snapshot older than that.
   - [ ] `LegacyIDs`/`RemapOwners`: once no snapshot in either repo has files at 996/997 (prod's first all-25565 `all` snapshot is `9ba33f4c`, 2026-10-12; everything older still has them). Prune keeps a world's last snapshots however old they are, so check every snapshot (`restic ls --json <id>`), don't wait for rotation.
@@ -17,8 +17,8 @@ Outstanding work, roughly in priority order. Details live in the linked plans.
 
 - [ ] **Job-aware autoshutdown** ([plan](plans/shutdown-after-jobs-plan.md)): skip shutdown while map builds and backups run, so "start the job and disconnect" works without a hand-written waiter. Then `map build now --upload` and build progress in `map build status`.
   - [x] Map work (#204, 2026-11-03): `autoshutdown.sh` skips while `minecraftctl map build now`/`map manifest` or `backup-maps.sh` runs, found by process name (`pgrep -af`), so builds count however they were started. Unlike the plan, it keeps the idle marker: an idle box powers off at the first check after the job ends. Needs an AMI build to verify.
-  - [ ] World backups: `minecraftctl backup create` and `backup prune` (restic) aren't covered yet. A power-off mid-backup leaves a stale repo lock and loses that snapshot. Add them to the same `pgrep` pattern and bats tests.
-  - [ ] Stuck jobs now hold the box up: the max-uptime backstop (below) and `RuntimeMaxSec=` on the build and backup units matter more.
+  - [x] World backups (2026-12-17): `autoshutdown.sh` also skips while `minecraftctl backup create`/`prune`/`restore`/`rotate-password` or any `restic` process runs, idle marker kept the same way. This covers the stop-time backup too, which runs after the world leaves `running`. Done (WIP); needs an AMI build to verify.
+  - [ ] Stuck jobs now hold the box up: add `RuntimeMaxSec=` to the map build/upload and backup/prune units (next). A max-uptime cap was rejected as the answer here (2026-12-17).
 - [x] **Render only new or changed map ranges**: a build skips a map when `level.dat` is older than its manifest, so editing `map-config.yml` on an unchanged world does nothing unless you pass `--force`, which re-renders the whole map (old's overworld: ~58 min) to pick up a few small ranges (hit 2026-10-09 when the old/world.bak ranges were redone). Store a hash of each range (center, radius, zoom, options, format) in the map's `manifest.json`. On build, render ranges whose hash is new or changed even if the world hasn't changed, and skip the base map. Watch out: every range render rewrites `unmined.map.properties.js` with the range's bounds, which is why `buildMap` renders the base map last (`pkg/maps/build.go`). A ranges-only build has to save that file first and restore it afterwards, then re-apply the `maxZoom` patch. Maybe also add `map build now --ranges-only` as a manual escape hatch. Done (WIP): range hashes in `manifest.json`, ranges-only builds, `map build now --ranges-only`. Needs verifying on test.
 
 - [ ] **Finish checking the 2026-10-10 fixes**: the rest passed on test 2026-10-12, and prod has been on the same changes since then (`ami-0364c0b1da0d06f88`).
