@@ -5,7 +5,7 @@ Description=Daily map build for %i (fallback when server not running)
 OnCalendar=daily
 Persistent=true
 RandomizedDelaySec=10min
-Unit=minecraft-map-build@%i.service
+Unit=minecraft-map-build-daily@%i.service
 
 [Install]
 WantedBy=timers.target

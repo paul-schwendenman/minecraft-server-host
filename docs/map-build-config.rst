@@ -207,9 +207,10 @@ Key                Type    Description
 
 Editing ranges doesn't need ``--force``. Each map's ``manifest.json`` stores
 a hash of every range's render settings (center, radius, zoom, the map's
-dimension and options, image format). When the world hasn't changed since the
-last render, a build renders only ranges whose hash is new or different and
-skips the base map, keeping ``unmined.map.properties.js`` (which every range
+dimension and options, image format). When no region file the map draws has
+changed since the last render started (only regions inside ``crop`` count;
+without a crop, every region file in the dimension), a build renders only
+ranges whose hash is new or different and skips the base map, keeping ``unmined.map.properties.js`` (which every range
 render overwrites) as it was. Removed ranges keep their tiles. A changed
 ``imageformat`` always renders the whole map instead.
 ``minecraftctl map build now <world> --ranges-only`` re-renders every range

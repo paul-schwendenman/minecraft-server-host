@@ -184,7 +184,7 @@ minecraftctl map build enable <world-name>
 minecraftctl map build disable <world-name>
 ```
 
-A build renders the whole map (ranges, then the base map) when the world changed since the last render, `imageformat` changed, or `--force` is given. Otherwise it renders only the ranges that are new or changed in `map-config.yml` and skips the base map: each map's `manifest.json` keeps a hash of every range's render settings (`range_hashes`). Removed ranges keep their tiles. `--ranges-only` re-renders every range regardless, and fails before rendering anything if a map's `imageformat` changed (that needs a full rebuild).
+A build renders the whole map (ranges, then the base map) when a region file the map draws (inside its `crop`, or anywhere in its dimension without one) is newer than the last render's start time, `imageformat` changed, or `--force` is given. Otherwise it renders only the ranges that are new or changed in `map-config.yml` and skips the base map: each map's `manifest.json` keeps a hash of every range's render settings (`range_hashes`). Removed ranges keep their tiles. `--ranges-only` re-renders every range regardless, and fails before rendering anything if a map's `imageformat` changed (that needs a full rebuild).
 
 The map build timer runs while its world runs (it requires `minecraft@<world>.service`). `enable` only starts it right away if that world is already running, so enabling it for another world never starts a second server.
 

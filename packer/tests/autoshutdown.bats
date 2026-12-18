@@ -406,6 +406,24 @@ MOCK
     [ -f "${STATE_DIR}/no_one_playing" ]
 }
 
+@test "autoshutdown: skips shutdown while a scheduled map build runs" {
+    create_mock "systemctl" 0 "minecraft@world.service loaded active running"
+    create_mock "minecraftctl" 0 "There are 0 of a max of 20 players online"
+    for proc in \
+        "/usr/local/bin/minecraftctl map build now default --schedule periodic" \
+        "/usr/local/bin/minecraftctl map build now default --schedule daily"; do
+        mock_processes "${proc}"
+        touch "${STATE_DIR}/no_one_playing"
+        rm -f "${TEST_TEMP_DIR}/mock_calls.log"
+
+        run bash "$SCRIPT"
+
+        [ "$status" -eq 0 ]
+        ! assert_mock_called_with "poweroff"
+        assert_mock_called_with "map build/upload running: ${proc}"
+    done
+}
+
 @test "autoshutdown: powers off at the first idle check after a build" {
     create_mock "systemctl" 0 "minecraft@world.service loaded active running"
     create_mock "minecraftctl" 0 "There are 0 of a max of 20 players online"

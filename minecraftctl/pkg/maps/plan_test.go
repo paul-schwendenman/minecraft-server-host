@@ -127,12 +127,11 @@ func TestBuildMapDuplicateRangeNamesKeepSeparateHashes(t *testing.T) {
 	}}
 	b, worldDir, worldMaps := rangesFixture(t, mapDef, defaults)
 	ow := filepath.Join(worldMaps, "overworld")
-	worldMtime := time.Now().Add(-time.Hour).Unix()
 
 	// The literal spawn#2 fails; the second spawn keeps its new hash
 	f := &recordingUnmined{fail: []string{"(-3072,"}}
 	f.install(t)
-	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, worldMtime, BuildOptions{WorldName: "w"}); err == nil {
+	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, BuildOptions{WorldName: "w"}); err == nil {
 		t.Fatal("buildMap succeeded, want the spawn#2 failure")
 	}
 	if len(f.calls) != 2 {
@@ -148,7 +147,7 @@ func TestBuildMapDuplicateRangeNamesKeepSeparateHashes(t *testing.T) {
 
 	// Retry: only spawn#2 renders
 	f.calls, f.fail = nil, nil
-	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, worldMtime, BuildOptions{WorldName: "w"}); err != nil {
+	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, BuildOptions{WorldName: "w"}); err != nil {
 		t.Fatalf("retry buildMap: %v", err)
 	}
 	if len(f.calls) != 1 || !strings.Contains(f.calls[0], "(-3072,") {
@@ -157,7 +156,7 @@ func TestBuildMapDuplicateRangeNamesKeepSeparateHashes(t *testing.T) {
 
 	// Up to date: nothing renders
 	f.calls = nil
-	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, worldMtime, BuildOptions{WorldName: "w"}); err != nil {
+	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, BuildOptions{WorldName: "w"}); err != nil {
 		t.Fatalf("third buildMap: %v", err)
 	}
 	if len(f.calls) != 0 {
@@ -203,29 +202,42 @@ func TestDecideMap(t *testing.T) {
 		fmtChanged bool
 		reason     string
 	}{
-		{name: "unchanged", in: planInput{mapDef: mapDef, renderedFormat: "webp", manifest: current, worldMtime: 900},
+		{name: "unchanged", in: planInput{mapDef: mapDef, renderedFormat: "webp", manifest: current, regionMtime: 900},
 			action: ActionSkip, reason: "up to date"},
-		{name: "changed range", in: planInput{mapDef: changedDef, renderedFormat: "webp", manifest: current, worldMtime: 900},
+		{name: "changed range", in: planInput{mapDef: changedDef, renderedFormat: "webp", manifest: current, regionMtime: 900},
 			action: ActionRanges, ranges: []string{"base"}, force: true, reason: "0 new, 1 changed"},
-		{name: "new range", in: planInput{mapDef: addedDef, renderedFormat: "webp", manifest: current, worldMtime: 900},
+		{name: "new range", in: planInput{mapDef: addedDef, renderedFormat: "webp", manifest: current, regionMtime: 900},
 			action: ActionRanges, ranges: []string{"farm"}, force: true, reason: "1 new, 0 changed"},
-		{name: "removed range", in: planInput{mapDef: removedDef, renderedFormat: "webp", manifest: current, worldMtime: 900},
+		{name: "removed range", in: planInput{mapDef: removedDef, renderedFormat: "webp", manifest: current, regionMtime: 900},
 			action: ActionSkip},
-		{name: "no hashes yet", in: planInput{mapDef: mapDef, renderedFormat: "webp", manifest: &Manifest{LastRenderedEpoch: 1000}, worldMtime: 900},
+		{name: "no hashes yet", in: planInput{mapDef: mapDef, renderedFormat: "webp", manifest: &Manifest{LastRenderedEpoch: 1000}, regionMtime: 900},
 			action: ActionRanges, ranges: []string{"spawn", "base"}, force: true},
-		{name: "world changed", in: planInput{mapDef: changedDef, renderedFormat: "webp", manifest: current, worldMtime: 1001},
-			action: ActionFull, ranges: []string{"spawn", "base"}, reason: "world changed"},
-		{name: "no manifest", in: planInput{mapDef: mapDef, renderedFormat: "webp", worldMtime: 900},
+		{name: "regions changed", in: planInput{mapDef: changedDef, renderedFormat: "webp", manifest: current, regionMtime: 1001, changedRegions: 2},
+			action: ActionFull, ranges: []string{"spawn", "base"}, reason: "2 region file(s) changed since last render"},
+		{name: "regions older than the render", in: planInput{mapDef: mapDef, renderedFormat: "webp", manifest: current, regionMtime: 999},
+			action: ActionSkip, reason: "up to date"},
+		// the render time is whole seconds: a save in the same second counts
+		{name: "region saved in the render's second", in: planInput{mapDef: mapDef, renderedFormat: "webp", manifest: current, regionMtime: 1000, changedRegions: 1},
+			action: ActionFull, ranges: []string{"spawn", "base"}, reason: "1 region file(s) changed since last render"},
+		{name: "regions older than the render, range changed", in: planInput{mapDef: changedDef, renderedFormat: "webp", manifest: current, regionMtime: 999},
+			action: ActionRanges, ranges: []string{"base"}, force: true, reason: "0 new, 1 changed"},
+		{name: "no region files", in: planInput{mapDef: mapDef, renderedFormat: "webp", manifest: current},
+			action: ActionSkip, reason: "up to date"},
+		{name: "region files unreadable", in: planInput{mapDef: mapDef, renderedFormat: "webp", manifest: current, regionErr: errors.New("permission denied")},
+			action: ActionFull, ranges: []string{"spawn", "base"}, reason: "can't check region files"},
+		{name: "no manifest, old regions", in: planInput{mapDef: mapDef, renderedFormat: "webp", regionMtime: 1, changedRegions: 3},
+			action: ActionFull, ranges: []string{"spawn", "base"}, reason: "no manifest"},
+		{name: "no manifest", in: planInput{mapDef: mapDef, renderedFormat: "webp", regionMtime: 900},
 			action: ActionFull, ranges: []string{"spawn", "base"}},
-		{name: "force", in: planInput{mapDef: mapDef, renderedFormat: "webp", manifest: current, worldMtime: 900, force: true},
+		{name: "force", in: planInput{mapDef: mapDef, renderedFormat: "webp", manifest: current, regionMtime: 900, force: true},
 			action: ActionFull, ranges: []string{"spawn", "base"}, force: true},
-		{name: "format changed, world unchanged", in: planInput{mapDef: mapDef, renderedFormat: "jpeg", manifest: current, worldMtime: 900},
+		{name: "format changed, world unchanged", in: planInput{mapDef: mapDef, renderedFormat: "jpeg", manifest: current, regionMtime: 900},
 			action: ActionFull, ranges: []string{"spawn", "base"}, force: true, fmtChanged: true, reason: "imageformat changed (jpeg→webp)"},
-		{name: "format case differs only", in: planInput{mapDef: mapDef, renderedFormat: "WEBP", manifest: current, worldMtime: 900},
+		{name: "format case differs only", in: planInput{mapDef: mapDef, renderedFormat: "WEBP", manifest: current, regionMtime: 900},
 			action: ActionSkip},
-		{name: "never rendered", in: planInput{mapDef: mapDef, manifest: current, worldMtime: 900},
+		{name: "never rendered", in: planInput{mapDef: mapDef, manifest: current, regionMtime: 900},
 			action: ActionFull, ranges: []string{"spawn", "base"}},
-		{name: "ranges-only", in: planInput{mapDef: mapDef, renderedFormat: "webp", manifest: current, worldMtime: 900, rangesOnly: true},
+		{name: "ranges-only", in: planInput{mapDef: mapDef, renderedFormat: "webp", manifest: current, regionMtime: 900, rangesOnly: true},
 			action: ActionRanges, ranges: []string{"spawn", "base"}, force: true},
 		{name: "ranges-only, no ranges", in: planInput{mapDef: config.MapDefinition{Name: "n"}, renderedFormat: "webp", rangesOnly: true},
 			action: ActionSkip},
@@ -380,8 +392,7 @@ func TestBuildMapRendersOnlyNewRanges(t *testing.T) {
 	f := &recordingUnmined{}
 	f.install(t)
 
-	worldMtime := time.Now().Add(-time.Hour).Unix()
-	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, worldMtime, BuildOptions{WorldName: "w", LogLevel: "warning"}); err != nil {
+	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, BuildOptions{WorldName: "w", LogLevel: "warning"}); err != nil {
 		t.Fatalf("buildMap: %v", err)
 	}
 
@@ -406,7 +417,7 @@ func TestBuildMapRendersOnlyNewRanges(t *testing.T) {
 
 	// Nothing changed now: the next build renders nothing
 	f.calls = nil
-	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, worldMtime, BuildOptions{WorldName: "w"}); err != nil {
+	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, BuildOptions{WorldName: "w"}); err != nil {
 		t.Fatalf("second buildMap: %v", err)
 	}
 	if len(f.calls) != 0 {
@@ -426,7 +437,7 @@ func TestBuildMapRangesOnlyFailureRestoresProperties(t *testing.T) {
 	f := &recordingUnmined{fail: []string{"1536,1536"}} // farm fails
 	f.install(t)
 
-	err := b.buildMap(mapDef, defaults, worldDir, worldMaps, 0, BuildOptions{WorldName: "w", RangesOnly: true})
+	err := b.buildMap(mapDef, defaults, worldDir, worldMaps, BuildOptions{WorldName: "w", RangesOnly: true})
 	if err == nil || !strings.Contains(err.Error(), "farm") {
 		t.Fatalf("buildMap err = %v, want it to name farm", err)
 	}
@@ -462,7 +473,7 @@ func TestBuildMapFormatChangeUnchangedWorldIsFull(t *testing.T) {
 	f := &recordingUnmined{}
 	f.install(t)
 
-	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, 0, BuildOptions{WorldName: "w"}); err != nil {
+	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, BuildOptions{WorldName: "w"}); err != nil {
 		t.Fatalf("buildMap: %v", err)
 	}
 	if len(f.calls) != 2 || f.calls[1] != "base" {
@@ -568,10 +579,10 @@ func TestDecideMapFullBuildForcesChangedRanges(t *testing.T) {
 		in     planInput
 		forced []string
 	}{
-		{"world changed, one range changed", planInput{mapDef: changedDef, renderedFormat: "webp", manifest: manifest, worldMtime: 1001}, []string{"base"}},
-		{"world changed, ranges unchanged", planInput{mapDef: mapDef, renderedFormat: "webp", manifest: manifest, worldMtime: 1001}, nil},
-		{"no manifest", planInput{mapDef: mapDef, renderedFormat: "webp", worldMtime: 900}, []string{"spawn", "base"}},
-		{"--force covers every range", planInput{mapDef: changedDef, renderedFormat: "webp", manifest: manifest, worldMtime: 900, force: true}, nil},
+		{"world changed, one range changed", planInput{mapDef: changedDef, renderedFormat: "webp", manifest: manifest, regionMtime: 1001}, []string{"base"}},
+		{"world changed, ranges unchanged", planInput{mapDef: mapDef, renderedFormat: "webp", manifest: manifest, regionMtime: 1001}, nil},
+		{"no manifest", planInput{mapDef: mapDef, renderedFormat: "webp", regionMtime: 900}, []string{"spawn", "base"}},
+		{"--force covers every range", planInput{mapDef: changedDef, renderedFormat: "webp", manifest: manifest, regionMtime: 900, force: true}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -627,8 +638,14 @@ func TestBuildMapWorldChangedForcesChangedRange(t *testing.T) {
 		return nil
 	}
 
-	worldMtime := time.Now().Add(time.Hour).Unix() // newer than the manifest
-	if err := b.buildMap(changed, defaults, worldDir, worldMaps, worldMtime, BuildOptions{WorldName: "w"}); err != nil {
+	// A region file newer than the manifest: the world changed
+	region := filepath.Join(worldDir, "region", "r.0.0.mca")
+	writeFile(t, region, 1)
+	newer := time.Now().Add(time.Hour)
+	if err := os.Chtimes(region, newer, newer); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.buildMap(changed, defaults, worldDir, worldMaps, BuildOptions{WorldName: "w"}); err != nil {
 		t.Fatalf("buildMap: %v", err)
 	}
 	if !forced["range"] {
@@ -668,7 +685,7 @@ func TestBuildMapFormatChangeBaseFailureKeepsFullRebuild(t *testing.T) {
 		return errors.New("base render failed")
 	}
 
-	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, 0, BuildOptions{WorldName: "w"}); err == nil {
+	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, BuildOptions{WorldName: "w"}); err == nil {
 		t.Fatal("expected buildMap to fail")
 	}
 	if got := readProps(t, ow); got != before {

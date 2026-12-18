@@ -65,6 +65,33 @@ type MapDefinition struct {
 	// around a center: ranges are clipped to it. nil renders the whole dimension.
 	Crop   *MapCrop   `yaml:"crop,omitempty" mapstructure:"crop"`
 	Ranges []MapRange `yaml:"ranges,omitempty" mapstructure:"ranges"`
+	// Schedule says which build trigger renders the map: periodic (the
+	// default, also when empty), daily, or manual (only with --map or --force)
+	Schedule string `yaml:"schedule,omitempty" mapstructure:"schedule"`
+}
+
+// Map build schedules
+const (
+	SchedulePeriodic = "periodic"
+	ScheduleDaily    = "daily"
+	ScheduleManual   = "manual"
+)
+
+// ValidSchedule reports whether s is a known map schedule ("" means periodic)
+func ValidSchedule(s string) bool {
+	switch s {
+	case "", SchedulePeriodic, ScheduleDaily, ScheduleManual:
+		return true
+	}
+	return false
+}
+
+// EffectiveSchedule returns the map's schedule, periodic when unset
+func (m MapDefinition) EffectiveSchedule() string {
+	if m.Schedule == "" {
+		return SchedulePeriodic
+	}
+	return m.Schedule
 }
 
 // MapCrop is a square area, in blocks, that a map is limited to
@@ -565,6 +592,10 @@ func ValidateMapConfig(mapConfig *MapConfig) []string {
 		}
 		if m.Zoomin != nil && *m.Zoomin < 0 {
 			errs = append(errs, fmt.Sprintf("maps[%d].zoomin must be >= 0", i))
+		}
+
+		if !ValidSchedule(m.Schedule) {
+			errs = append(errs, fmt.Sprintf("maps[%d] (%s): schedule must be one of: periodic, daily, manual (got: %s)", i, m.Name, m.Schedule))
 		}
 
 		if m.Crop != nil && m.Crop.Radius <= 0 {
