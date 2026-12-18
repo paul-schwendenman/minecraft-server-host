@@ -204,7 +204,10 @@ Helper Scripts
 - **stop** ``WORLD MAINPID`` (source ``minecraft-stop.sh``): the
   ``minecraft@`` ``ExecStop``. Writes ``say``, ``save-all`` and ``stop`` to
   the world's stdin FIFO, or sends them over RCON if the FIFO is unavailable,
-  then waits for java to exit, so a clean stop exits 0. If neither works, it
+  then waits for java to exit, so a clean stop exits 0. A stop sent while the
+  world is still starting is lost (java runs console commands only after
+  "Done"), so it writes ``stop`` again every 10s while java runs, at most 6
+  times; unread repeats are discarded with the socket. If neither works, it
   leaves the stop to systemd's SIGTERM (the JVM still saves; exit 143).
   It does nothing when java has already exited (a crash, or ``stop`` typed
   at the console): systemd runs ``ExecStop`` then too, and a ``stop`` left in

@@ -17,6 +17,15 @@ set -uo pipefail
 # then sends SIGTERM, and the JVM's shutdown hook still saves the world (exit
 # 143, covered by SuccessExitStatus=).
 #
+# java only runs console commands once it has finished starting ("Done"):
+# a stop written before then is read but fails ("An unexpected error
+# occurred"), so java would keep running until the timeout. So while java is
+# still up, the script writes `stop` again every STOP_RETRY_SECS (10), at most
+# STOP_MAX_RETRIES (6) times. Repeats can't pile up: java reads its stdin
+# continuously, and once it's shutting down, anything it hasn't read is
+# discarded with the socket, which stops with the service (PartOf=). RCON
+# needs no retry: it only listens once the server is ready.
+#
 # The wait is bounded by TimeoutStopSec=: after it, systemd kills this script
 # and SIGTERMs java.
 #
@@ -32,6 +41,8 @@ if ! [[ "${MAINPID}" =~ ^[0-9]+$ ]] || ! kill -0 "${MAINPID}" 2>/dev/null; then
 fi
 
 FIFO="/run/minecraft/${WORLD}.stdin"
+RETRY_SECS="${STOP_RETRY_SECS:-10}"
+MAX_RETRIES="${STOP_MAX_RETRIES:-6}"
 COMMANDS=("say SERVER SHUTTING DOWN. Saving map..." "save-all" "stop")
 
 log() {
@@ -53,7 +64,9 @@ send_rcon() {
   done
 }
 
+VIA=""
 if send_fifo; then
+  VIA=fifo
   log "asked ${WORLD} to stop through ${FIFO}"
 elif send_rcon; then
   log "asked ${WORLD} to stop over RCON (${FIFO} unavailable)"
@@ -62,8 +75,19 @@ else
   exit 0
 fi
 
+waited=0
+retries=0
 while kill -0 "${MAINPID}" 2>/dev/null; do
   sleep 1
+  waited=$((waited + 1))
+  if [[ "${VIA}" == fifo && $((waited % RETRY_SECS)) -eq 0 && "${retries}" -lt "${MAX_RETRIES}" ]] \
+    && kill -0 "${MAINPID}" 2>/dev/null && [[ -p "${FIFO}" ]]; then
+    retries=$((retries + 1))
+    # shellcheck disable=SC2016 # expanded by the inner bash
+    if timeout 5 bash -c 'printf "stop\n" > "$1"' _ "${FIFO}"; then
+      log "${WORLD} still running after ${waited}s, asked again (${retries}/${MAX_RETRIES})"
+    fi
+  fi
 done
 log "${WORLD} exited"
 exit 0

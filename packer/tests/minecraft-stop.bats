@@ -61,6 +61,65 @@ refute_mock_called_with() {
     [[ "$output" == *"default exited"* ]]
 }
 
+# A fake server reading the FIFO (held open like systemd holds it): it logs
+# each line and exits (kills $pid) at the Nth stop it reads.
+fake_server() {
+    local exit_at_stop="$1"
+    sleep 60 &
+    pid=$!
+    (
+        exec 7<>"${FIFO}"
+        stops=0
+        while read -r line <&7; do
+            echo "$line" >> "${TEST_TEMP_DIR}/fifo.out"
+            if [[ "$line" == stop ]]; then
+                stops=$((stops + 1))
+                [[ "$stops" -ge "$exit_at_stop" ]] && kill "$pid"
+            fi
+        done
+    ) &
+    server=$!
+}
+
+@test "stop: asks again while java is still starting" {
+    mkfifo "${FIFO}"
+    # Still loading: the first stop is lost, the second one works
+    fake_server 2
+
+    STOP_RETRY_SECS=1 run bash "$SCRIPT" default "$pid"
+    kill "$server" 2>/dev/null || true
+
+    [ "$status" -eq 0 ]
+    [ "$(grep -c '^stop$' "${TEST_TEMP_DIR}/fifo.out")" -eq 2 ]
+    [ "$(grep -c '^save-all$' "${TEST_TEMP_DIR}/fifo.out")" -eq 1 ]
+    [[ "$output" == *"asked again (1/6)"* ]]
+    [[ "$output" == *"default exited"* ]]
+}
+
+@test "stop: gives up asking after STOP_MAX_RETRIES" {
+    mkfifo "${FIFO}"
+    # Never stops on request; exits on its own after 6s
+    fake_server 99
+    ( sleep 6; kill "$pid" ) &
+
+    STOP_RETRY_SECS=1 STOP_MAX_RETRIES=2 run bash "$SCRIPT" default "$pid"
+    kill "$server" 2>/dev/null || true
+
+    [ "$status" -eq 0 ]
+    [ "$(grep -c '^stop$' "${TEST_TEMP_DIR}/fifo.out")" -eq 3 ]
+    [[ "$output" == *"default exited"* ]]
+}
+
+@test "stop: doesn't ask again over RCON" {
+    sleep 3 &
+
+    STOP_RETRY_SECS=1 run bash "$SCRIPT" default "$!"
+
+    [ "$status" -eq 0 ]
+    [ "$(grep -c '/minecraftctl rcon send stop$' "${TEST_TEMP_DIR}/mock_calls.log")" -eq 1 ]
+    [[ "$output" != *"asked again"* ]]
+}
+
 @test "stop: falls back to RCON without the FIFO" {
     sleep 1 &
     run bash "$SCRIPT" default "$!"
