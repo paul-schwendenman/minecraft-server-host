@@ -12,7 +12,33 @@ TOUCH_FILE="${STATE_DIR}/no_one_playing"
 # Unexpected failures under `set -e` used to be visible only as a failed unit.
 trap 'logger -p user.err -t autoshutdown "Unexpected failure at line ${LINENO} (exit status $?)"' ERR
 
+# Held (shared) by every `minecraftctl console` open on the instance.
+# minecraft-console-lock.conf (tmpfiles.d) creates it at boot; a missing file
+# means no console.
+CONSOLE_LOCK="/run/minecraft-console.lock"
+
+# True when a console holds its lock. When none does, this script now holds it
+# (exclusive, fd 8) until it's released or the script exits, so a console
+# starting meanwhile waits for it.
+console_open() {
+  [[ -e "${CONSOLE_LOCK}" ]] || return 1
+  exec 8<"${CONSOLE_LOCK}"
+  if flock -n 8; then
+    return 1
+  fi
+  exec 8<&-
+  return 0
+}
+
 power_off() {
+  # Check for a console again: one may have opened since the check below,
+  # e.g. during the RCON call (up to 30s), and once the box is off there's no
+  # next check. The lock stays held, so none can open from here to poweroff.
+  if console_open; then
+    rm -f "${TOUCH_FILE}"
+    logger -t autoshutdown "Skipping shutdown: server console opened"
+    exit 0
+  fi
   logger -t autoshutdown "$1, shutting down now"
   rm -f "${TOUCH_FILE}"
   sudo /sbin/poweroff
@@ -51,18 +77,14 @@ fi
 # Skip while a `minecraftctl console` is open on the instance: each one holds a
 # shared lock, so this exclusive try fails while any is. SSM sessions don't
 # show up in the SSH check above, and a console is someone at the server.
-# Unlike the switch lock it's released straight away: a console opened after
-# this check is caught by the next one. A missing file means no console.
-CONSOLE_LOCK="/run/minecraft-console.lock"
-if [[ -e "${CONSOLE_LOCK}" ]]; then
-  exec 8<"${CONSOLE_LOCK}"
-  if ! flock -n 8; then
-    rm -f "${TOUCH_FILE}"
-    logger -t autoshutdown "Skipping shutdown: server console open"
-    exit 0
-  fi
-  exec 8<&-
+# Unlike the switch lock it's released straight away, so a console opening
+# during the RCON call below doesn't wait for it; power_off checks again.
+if console_open; then
+  rm -f "${TOUCH_FILE}"
+  logger -t autoshutdown "Skipping shutdown: server console open"
+  exit 0
 fi
+exec 8<&-
 
 # Skip while maps are being built or uploaded: a render can take a long time,
 # and powering off mid-build loses it (and the S3 upload that follows). Checked

@@ -101,10 +101,12 @@ func ConfirmWith(in LineReader, out io.Writer) func() bool {
 }
 
 // normalize trims a line and drops the leading slash players are used to
-// typing in chat; the server console takes commands without it.
+// typing in chat; the server console takes commands without it. Every
+// leading slash goes: the server strips one itself, so "//stop" would
+// otherwise reach it as "/stop" and stop it without isStop noticing.
 func normalize(line string) string {
 	line = strings.TrimSpace(line)
-	return strings.TrimSpace(strings.TrimPrefix(line, "/"))
+	return strings.TrimSpace(strings.TrimLeft(line, "/"))
 }
 
 func isStop(command string) bool {

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os/exec"
 	"strconv"
+	"strings"
 )
 
 var execCommand = exec.CommandContext
@@ -23,14 +24,30 @@ func TailLog(ctx context.Context, unit string, lines int, w io.Writer) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("starting journalctl: %w", err)
 	}
-	sc := bufio.NewScanner(out)
-	sc.Buffer(make([]byte, 64*1024), 1024*1024)
-	for sc.Scan() {
-		fmt.Fprintln(w, sc.Text())
+	// A Reader rather than a Scanner: no line is too long for it. If reading
+	// stopped while journalctl kept running, its pipe would fill and Wait
+	// would hang with nothing said, so a read error kills it first.
+	r := bufio.NewReader(out)
+	var readErr error
+	for {
+		line, err := r.ReadString('\n')
+		if line != "" {
+			fmt.Fprintln(w, strings.TrimRight(line, "\n"))
+		}
+		if err != nil {
+			if err != io.EOF {
+				readErr = err
+				_ = cmd.Process.Kill()
+			}
+			break
+		}
 	}
 	err = cmd.Wait()
 	if ctx.Err() != nil {
 		return nil
+	}
+	if readErr != nil {
+		return fmt.Errorf("reading the journal: %w", readErr)
 	}
 	if err != nil {
 		return fmt.Errorf("journalctl: %w", err)

@@ -9,8 +9,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
+	"time"
 )
 
 type fakeSender struct {
@@ -46,7 +48,7 @@ func TestSessionSendsAndPrintsReplies(t *testing.T) {
 		"say hi":     "",
 		"time set 0": "Set the time to 0",
 	}}
-	in := &scripted{lines: []string{"list", "  ", "/say hi", " / time set 0 ", ".help", ".exit", "never sent"}}
+	in := &scripted{lines: []string{"list", "  ", "/say hi", " / time set 0 ", "///", ".help", ".exit", "never sent"}}
 	var out bytes.Buffer
 	if err := (&Session{Sender: snd, In: in, Out: &out}).Run(); err != nil {
 		t.Fatal(err)
@@ -66,7 +68,7 @@ func TestSessionStopNeedsConfirmation(t *testing.T) {
 		sent   bool
 	}{{"y", true}, {"YES", true}, {"n", false}, {"", false}} {
 		snd := &fakeSender{}
-		in := &scripted{lines: []string{"stop", tc.answer}}
+		in := &scripted{lines: []string{"//stop", tc.answer}}
 		var out bytes.Buffer
 		s := &Session{Sender: snd, In: in, Out: &out, Confirm: ConfirmWith(in, &out)}
 		if err := s.Run(); err != nil {
@@ -158,6 +160,58 @@ func TestTailLog(t *testing.T) {
 	if got := strings.Join(gotArgs, " "); got != "journalctl -u minecraft@default.service -f -o cat -n 5 --no-pager" {
 		t.Errorf("ran %q", got)
 	}
+}
+
+func TestTailLogLongLine(t *testing.T) {
+	long := strings.Repeat("x", 2*1024*1024)
+	execCommand = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		// A long line, then more output while the "journal" keeps running
+		return exec.CommandContext(ctx, "sh", "-c", `head -c 2097152 /dev/zero | tr '\0' x; printf '\nafter\n'; exec sleep 30`)
+	}
+	t.Cleanup(func() { execCommand = exec.CommandContext })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	var out lockedBuffer
+	done := make(chan error, 1)
+	go func() { done <- TailLog(ctx, "u", 5, &out) }()
+	deadline := time.Now().Add(10 * time.Second)
+	for !strings.HasSuffix(out.String(), "after\n") {
+		select {
+		case err := <-done:
+			t.Fatalf("TailLog returned early: %v", err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			cancel()
+			<-done
+			t.Fatal("log stalled after a long line")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Errorf("TailLog after cancel = %v", err)
+	}
+	if got := out.String(); got != long+"\nafter\n" {
+		t.Errorf("output: %d bytes", len(got))
+	}
+}
+
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
 }
 
 func TestHoldLockIsShared(t *testing.T) {
