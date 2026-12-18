@@ -69,8 +69,9 @@ back to ``MC_DEFAULT_WORLD`` from ``/etc/minecraft.env`` (Terraform's
 ``world_name``, usually ``default``). A world can start when its directory has:
 
 - ``eula.txt`` with ``eula=true``
-- ``server.properties`` with ``enable-rcon=true`` (autoshutdown and
-  ``ExecStop`` talk to the server over RCON)
+- ``server.properties`` with ``enable-rcon=true`` (autoshutdown, the
+  health check and ``world switch`` talk to the server over RCON;
+  ``ExecStop`` uses it only when the stdin FIFO is unavailable)
 - ``server.jar`` pointing to a jar that exists in ``/opt/minecraft/jars/``
 
 ``world/level.dat`` isn't required: Minecraft writes it on a world's first
@@ -115,7 +116,13 @@ System Components
 Systemd Units
 ~~~~~~~~~~~~~
 - **minecraft@.service**: template unit for running a Minecraft world
-  (one world = one unit). A drop-in
+  (one world = one unit). Its stdin is a FIFO,
+  ``/run/minecraft/<world>.stdin``, from **minecraft@.socket**, which it
+  starts and which stops or restarts with it (``PartOf=``; not ``BindsTo=``,
+  which would cancel ``Restart=`` after a crash). Lines written there (group
+  ``minecraft``) reach the server as if typed at its console;
+  ``minecraftctl console --via fifo`` uses it. ``ExecStop`` runs ``stop``
+  (below). A drop-in
   (``minecraft@.service.d/minecraft-world-backup.conf``) takes a restic
   snapshot of the world when it stops, except after a failed start that ran
   under 5 minutes (see ``stop-gate``). That backup is best-effort:
@@ -131,8 +138,10 @@ Systemd Units
   worlds when the ``ActiveWorld`` tag changes (see above).
 - **autoshutdown.timer** / **autoshutdown.service**: every 5 minutes; powers
   the instance off when no world is running, or after two checks with no
-  players. An interactive SSH session, or a ``minecraftctl world switch`` in
-  progress (it holds ``/run/minecraft-switch.lock``), skips shutdown.
+  players. An interactive SSH session, a ``minecraftctl world switch`` in
+  progress (it holds ``/run/minecraft-switch.lock``), or an open
+  ``minecraftctl console`` (each holds ``/run/minecraft-console.lock``
+  shared), skips shutdown.
 - **minecraft-map-build@.timer** / **.service**: renders a world's maps 5
   minutes after the world starts, then every 15 minutes while it runs. The
   timer requires the world's ``minecraft@`` unit, so it's enabled per world but never started on its own.
@@ -200,6 +209,18 @@ Helper Scripts
   doesn't back up on every iteration. Installed as
   ``/usr/local/libexec/minecraft/stop-gate``, not on the ``PATH``, since only
   the drop-ins run it.
+- **stop** ``WORLD MAINPID`` (source ``minecraft-stop.sh``): the
+  ``minecraft@`` ``ExecStop``. Writes ``say``, ``save-all`` and ``stop`` to
+  the world's stdin FIFO, or sends them over RCON if the FIFO is unavailable,
+  then waits for java to exit, so a clean stop exits 0. A stop sent while the
+  world is still starting is lost (java runs console commands only after
+  "Done"), so it writes ``stop`` again every 10s while java runs, at most 6
+  times; unread repeats are discarded with the socket. If neither works, it
+  leaves the stop to systemd's SIGTERM (the JVM still saves; exit 143).
+  It does nothing when java has already exited (a crash, or ``stop`` typed
+  at the console): systemd runs ``ExecStop`` then too, and a ``stop`` left in
+  the FIFO would shut down the server ``Restart=`` brings back.
+  Installed as ``/usr/local/libexec/minecraft/stop``.
 - **backup-maps.sh**: uploads a world's maps to the S3 map bucket.
 - **autoshutdown.sh**: the idle check behind ``autoshutdown.timer``.
 - **mount-ebs.sh**, **setup-env.sh**, **setup-maps.sh**,

@@ -274,6 +274,37 @@ minecraftctl rcon send "say Hello World"
 minecraftctl rcon exec commands.txt
 ```
 
+### Server Console
+
+```bash
+# Interactive console on the instance: follows the running world's log and
+# sends each line over RCON
+sudo minecraftctl console
+
+# From another machine, through an SSM port-forward to RCON (25575)
+minecraftctl console --rcon-host 127.0.0.1 --rcon-password "$RCON_PASSWORD"
+
+# Scripted: lines on stdin are sent one by one, replies go to stdout
+printf 'list\nsay backup soon\n' | minecraftctl console
+```
+
+On the instance, `--via fifo` writes commands to the world's stdin instead
+(`/run/minecraft/<world>.stdin`, from `minecraft@.socket`), as if typed at the server's
+own console: no RCON password is needed, but the answers only show up in the log. The
+default, `--via auto`, uses RCON and falls back to the FIFO on the instance when RCON
+can't connect (a password mismatch, say). `--via rcon` never falls back.
+
+Type commands as you would in the server console (a leading `/` is optional). `.help`
+lists the console's own commands, and Ctrl-D, Ctrl-C or `.exit` leaves. `stop` asks for
+confirmation, or `--yes` skips it; with piped input it's refused unless `--yes` is given.
+
+On the instance it shows the last `--lines` (default 10) log lines and keeps following
+them above the prompt (`--no-logs` turns this off). It also holds a shared lock on
+`/run/minecraft-console.lock`, so autoshutdown leaves the server up while any console is
+open, the same as for an SSH session. A remote console has no log and no autoshutdown
+hold. A dropped RCON connection (a server restart) fails that one command, and the
+next command reconnects. The failed command isn't resent.
+
 ### Backups
 
 ```bash

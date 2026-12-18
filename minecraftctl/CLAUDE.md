@@ -30,6 +30,7 @@ Uses [Cobra](https://github.com/spf13/cobra) for commands. Entry point: `cmd/min
 | `jar` | `cmd/minecraftctl/jar.go` | list, download, verify, info |
 | `status` | `cmd/minecraftctl/status.go` | Server status like the web UI: running world, version, active players, EC2 public IP |
 | `rcon` | `cmd/minecraftctl/rcon.go` | status, send, exec |
+| `console` | `cmd/minecraftctl/console.go` | Interactive console (`pkg/console`), `--via auto|rcon|fifo`; on the instance also follows the journal and holds `/run/minecraft-console.lock` (shared) so autoshutdown waits. Plan: `docs/plans/server-console.md` |
 | `backup` | `cmd/minecraftctl/backup.go` | list, create, restore, prune, stats, check, rotate-password (restic-based backups; rotate-password is in `backup_rotate.go`) |
 | `doctor` | `cmd/minecraftctl/doctor.go` | Read-only health checks (`pkg/doctor`): PASS/WARN/FAIL/SKIP per line; exit 1 on FAIL (or WARN with `--strict`); `--json` |
 
@@ -70,6 +71,7 @@ The CLI includes systemd service management commands for controlling Minecraft s
 | `pkg/jars` | JAR downloads, checksums |
 | `pkg/maps` | Map building with uNmINeD |
 | `pkg/rcon` | RCON client |
+| `pkg/console` | Console session loop, `Sender` interface (`RconSender`, `FIFOSender` for `/run/minecraft/<world>.stdin`), journal tail, console lock |
 | `pkg/status` | Server list ping (via go-mc) and EC2 metadata public IP |
 | `pkg/config` | Global config via Viper |
 | `pkg/nbt` | NBT level.dat reader |

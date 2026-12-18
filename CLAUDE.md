@@ -40,6 +40,8 @@ make deploy                  # Deploy lambdas + UI to AWS (manual)
 | minecraft-ui | `cd minecraft-ui && pnpm -r test` |
 | packer | `cd packer && bats tests/*.bats` |
 
+For server-side changes (packer scripts, systemd units, autoshutdown), also try the branch on the test instance: see `docs/test-instance.md` and the `test-instance` skill.
+
 ## Pre-commit Checks
 
 **Always run formatting/linting before committing:**
