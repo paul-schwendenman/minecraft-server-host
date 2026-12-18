@@ -124,3 +124,30 @@ func TestCreateWorldRunsPlan(t *testing.T) {
 		t.Errorf("server.jar -> %q (%v), want %q", target, err, jarPathFor(""))
 	}
 }
+
+func TestSaveDir(t *testing.T) {
+	worldsDir := setupCreate(t)
+	if err := os.MkdirAll(filepath.Join(worldsDir, "alpha", "world"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(worldsDir, "beta"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name    string
+		want    string
+		wantErr bool
+	}{
+		{"alpha", filepath.Join(worldsDir, "alpha", "world"), false},
+		{"beta", "", true},
+		{"missing", "", true},
+		{"../alpha", "", true},
+		{"", "", true},
+	}
+	for _, tt := range tests {
+		got, err := SaveDir(tt.name)
+		if (err != nil) != tt.wantErr || got != tt.want {
+			t.Errorf("SaveDir(%q) = (%q, %v)", tt.name, got, err)
+		}
+	}
+}

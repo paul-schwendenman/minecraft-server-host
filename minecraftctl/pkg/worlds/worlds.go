@@ -105,6 +105,21 @@ func ListWorlds() ([]WorldInfo, error) {
 	return worlds, nil
 }
 
+// SaveDir returns the Minecraft save directory of a world
+// (<worlds_dir>/<world>/world, the directory holding level.dat and the
+// region folders). It errors when the directory doesn't exist.
+func SaveDir(worldName string) (string, error) {
+	if worldName == "" || strings.ContainsAny(worldName, "/\\") || worldName == "." || worldName == ".." {
+		return "", fmt.Errorf("invalid world name: %q", worldName)
+	}
+	dir := filepath.Join(config.Get().WorldsDir, worldName, "world")
+	info, err := os.Stat(dir)
+	if err != nil || !info.IsDir() {
+		return "", fmt.Errorf("world not found: %s (no save directory at %s)", worldName, dir)
+	}
+	return dir, nil
+}
+
 // GetWorldInfo retrieves information about a specific world
 func GetWorldInfo(worldName string) (*WorldInfo, error) {
 	cfg := config.Get()

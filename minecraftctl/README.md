@@ -159,6 +159,35 @@ Exit codes, so scripts can tell the outcomes apart:
 
 `world start` and `world restart` refuse while a different world is running, since both would use the same ports; use `world switch` instead.
 
+### Chunk Statistics
+
+```bash
+# Chunks per dimension bucketed by play time (InhabitedTime), with sizes
+minecraftctl world chunks <world-name>
+
+# One dimension, as JSON
+minecraftctl world chunks <world-name> --dimension nether --json
+```
+
+`world chunks` is read-only. It reads every region file in the dimension and groups chunks by how long players have spent near them (`0`, `<1m`, `1-5m`, `5-30m`, `30m-2h`, `2h-10h`, `>=10h`), showing each bucket's chunk count, share of chunks and on-disk size. Chunks that can't be read (corrupt, or LZ4-compressed) are counted as unreadable. Use it to judge how much space pruning rarely visited chunks would save.
+
+### Prune Chunks
+
+```bash
+# Dry run (default): what would be pruned from the overworld
+minecraftctl world prune <world-name>
+
+# Lower threshold, protect a base (block box x1,z1,x2,z2), all dimensions
+minecraftctl world prune <world-name> --max-inhabited 2m --keep -8000,0,-7000,1500 --dimension all
+
+# Do it (world must be stopped; takes a restic backup first)
+minecraftctl world prune <world-name> --apply
+```
+
+`world prune` deletes chunks players have spent less than `--max-inhabited` (default `5m`) in, so Minecraft regenerates them the next time someone goes there. Chunks overlapping `--keep-radius` blocks (default 256, `0` disables) around world spawn (overworld only, read from `level.dat`) or any `--keep` box are never pruned and are reported as protected. Unreadable chunks are never pruned.
+
+Without `--apply` nothing changes: it prints, per dimension, chunks scanned, chunks that would be pruned, protected chunks, the space freed and how many region files would be deleted or rewritten (`--json` for machine output). With `--apply` it refuses unless `minecraft@<world>.service` is `inactive` or `failed` (`active`, `activating`, `deactivating`, `reloading`, or a `systemctl` error all refuse; on a machine with no `systemctl`, such as a Mac working on a local copy, it notes that on stderr and relies on the lock below). It then takes the world's `session.lock` (the same fcntl lock Minecraft holds while the world is open, so it refuses if a server has the world open) and holds it through planning, backup and rewriting so no server can open the world part way through. It backs up the world with restic (`--skip-backup` to skip; a failed backup aborts), then rewrites each region file with the kept chunks copied byte-for-byte into a compacted file (atomic rename, mode and owner kept), deletes region files left empty and `.mcc` files of pruned chunks, and removes the same chunks from the matching `entities/` and `poi/` files. Afterwards, re-render the map with `minecraftctl map build now <world-name> --force`, since tiles of pruned areas are stale.
+
 ### Build Maps
 
 ```bash
