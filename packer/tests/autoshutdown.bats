@@ -469,3 +469,84 @@ MOCK
     [ "$status" -eq 0 ]
     assert_mock_called_with "poweroff"
 }
+
+@test "autoshutdown: skips shutdown while a world backup runs" {
+    # No world running and an idle marker from last time: would power off
+    cat > "${MOCK_BIN}/systemctl" << 'MOCK'
+#!/usr/bin/env bash
+exit 0
+MOCK
+    chmod +x "${MOCK_BIN}/systemctl"
+    mock_processes \
+        "sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups" \
+        "/usr/local/bin/minecraftctl backup create default" \
+        "restic backup --tag default /srv/minecraft-server/default"
+    touch "${STATE_DIR}/no_one_playing"
+
+    run bash "$SCRIPT"
+
+    [ "$status" -eq 0 ]
+    ! assert_mock_called_with "poweroff"
+    assert_mock_called_with "world backup running: /usr/local/bin/minecraftctl backup create default;restic backup"
+    # A backup isn't activity: the idle count carries on afterwards
+    [ -f "${STATE_DIR}/no_one_playing" ]
+}
+
+@test "autoshutdown: skips shutdown while backups are pruned, restored or rekeyed" {
+    create_mock "systemctl" 0 "minecraft@world.service loaded active running"
+    create_mock "minecraftctl" 0 "There are 0 of a max of 20 players online"
+    for proc in \
+        "/usr/local/bin/minecraftctl backup create" \
+        "/usr/local/bin/minecraftctl backup prune" \
+        "minecraftctl backup restore 1a2b3c4d --target /tmp/restore" \
+        "minecraftctl backup rotate-password --yes" \
+        "/usr/local/bin/stop-gate --unit minecraft@default.service --min-uptime 300 -- /usr/local/bin/minecraftctl backup create default" \
+        "restic forget --prune --keep-daily 7" \
+        "/usr/local/bin/restic unlock"; do
+        mock_processes "${proc}"
+        touch "${STATE_DIR}/no_one_playing"
+        rm -f "${TEST_TEMP_DIR}/mock_calls.log"
+
+        run bash "$SCRIPT"
+
+        [ "$status" -eq 0 ]
+        ! assert_mock_called_with "poweroff"
+        ! assert_mock_called_with "rcon send list"
+        assert_mock_called_with "world backup running"
+    done
+}
+
+@test "autoshutdown: powers off at the first idle check after a backup" {
+    create_mock "systemctl" 0 "minecraft@world.service loaded active running"
+    create_mock "minecraftctl" 0 "There are 0 of a max of 20 players online"
+    # First idle check, then a backup
+    run bash "$SCRIPT"
+    [ -f "${STATE_DIR}/no_one_playing" ]
+    mock_processes "restic backup --tag default /srv/minecraft-server/default"
+    run bash "$SCRIPT"
+    ! assert_mock_called_with "poweroff"
+
+    # Backup done, still nobody on
+    mock_processes "sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups"
+    run bash "$SCRIPT"
+
+    [ "$status" -eq 0 ]
+    assert_mock_called_with "poweroff"
+}
+
+@test "autoshutdown: read-only backup commands don't hold off shutdown" {
+    create_mock "systemctl" 0 "minecraft@world.service loaded active running"
+    create_mock "minecraftctl" 0 "There are 0 of a max of 20 players online"
+    mock_processes \
+        "minecraftctl backup list default" \
+        "minecraftctl backup stats" \
+        "journalctl -u minecraft-world-backup@default -f" \
+        "less /usr/local/bin/restic" \
+        "vim restic.conf"
+    touch "${STATE_DIR}/no_one_playing"
+
+    run bash "$SCRIPT"
+
+    [ "$status" -eq 0 ]
+    assert_mock_called_with "poweroff"
+}

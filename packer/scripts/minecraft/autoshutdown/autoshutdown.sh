@@ -65,6 +65,19 @@ if [[ -n "${MAP_WORK}" ]]; then
   exit 0
 fi
 
+# Skip while world backups run, for the same reasons and keeping the idle marker
+# the same way. Powering off mid-backup leaves a stale restic lock and loses the
+# snapshot; mid-prune or mid-restore it can leave the repo or a world half
+# rewritten. Covers the timers, the stop-time backup (ExecStopPost runs after
+# the world leaves "running", so the check above would otherwise power off) and
+# runs by hand. restic itself is matched too, as the commands' child and for
+# restic run directly; anchored so a path to it in another command doesn't count.
+BACKUP_WORK=$(pgrep -af '(^|/)minecraftctl backup (create|prune|restore|rotate-password)( |$)|^([^ ]*/)?restic( |$)' || true)
+if [[ -n "${BACKUP_WORK}" ]]; then
+  logger -t autoshutdown "Skipping shutdown: world backup running: $(echo "${BACKUP_WORK}" | sed 's/^[0-9]* //' | paste -sd ';' -)"
+  exit 0
+fi
+
 # Check if any minecraft service is running
 RUNNING_SERVICES=$(systemctl list-units --type=service --state=running 'minecraft@*.service' --no-legend 2>/dev/null | wc -l)
 

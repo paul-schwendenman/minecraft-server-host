@@ -16,4 +16,10 @@ EnvironmentFile=-/etc/minecraft.env
 Nice=10
 CPUWeight=20
 IOWeight=20
+# Cap the backup so a hung restic can't hold the instance up forever:
+# autoshutdown waits for it. A oneshot ignores RuntimeMaxSec= and has no start
+# timeout by default, so it's TimeoutStartSec=. Longer than the per-world
+# unit, since this backs up every world. restic removes its lock when
+# SIGTERMed, so the next run isn't blocked.
+TimeoutStartSec=4h
 ExecStart=/usr/local/bin/minecraftctl backup create
