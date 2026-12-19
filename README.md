@@ -1,0 +1,74 @@
+# Minecraft Server Host
+
+**Let your friends start game night without waiting for you.**
+
+Host Minecraft Java Edition in your own AWS account. Your group can pick a world and start the server from a browser, then join from Minecraft. After everyone logs off, the server shuts itself down to save on EC2 compute.
+
+```mermaid
+flowchart LR
+    A["Pick a world"] --> B["Start in browser"]
+    B --> C["Join in Minecraft"]
+    C --> D["Last player leaves"]
+    D --> E["Idle checks stop EC2"]
+```
+
+[Explore the architecture](#architecture) · [Set up a host](#set-up-a-host) · [Run the web app locally](#run-the-web-app-locally)
+
+## Between game nights
+
+**Plan the next build.** Open the last published map in a browser while the game server is off. Scout a route, find a building site, or revisit an old world. The maps are snapshots, so new builds appear after the next map export.
+
+**Keep several worlds on one host.** Switch between a long-running survival world and a fresh start. Each world can have its own Minecraft version and [map settings](docs/map-build-config.rst).
+
+**Spend less time running an empty server.** A timer checks every five minutes. With a world running, two consecutive empty checks normally stop the instance about five to ten minutes after the last player leaves. Storage and other AWS charges can continue while EC2 is stopped.
+
+## Architecture
+
+The browser and the Minecraft client take separate paths. The web app sends control requests through CloudFront and API Gateway. Gameplay connects directly to EC2.
+
+```mermaid
+flowchart TD
+    Browser --> CF[CloudFront]
+    CF -->|Web app and maps| S3[(S3)]
+    CF -->|API requests| API[API Gateway]
+    API --> Control[Control Lambda]
+    API --> Details[Details Lambda]
+    API --> Worlds[Worlds Lambda]
+    Worlds -->|Read map manifest| S3
+    Control -->|Manage instance| EC2[Minecraft on EC2]
+    Details -->|Ping server| EC2
+    Client[Minecraft client] -->|Play| EC2
+    EC2 -->|Publish maps| S3
+```
+
+On the host, systemd runs Minecraft and schedules idle checks. [minecraftctl](minecraftctl/README.md) manages worlds, sends RCON commands, and builds static maps with uNmINeD.
+
+> **Operator tip** If RCON fails to report the player count, the idle check treats the server as empty. If the server stops during play, check `journalctl -t autoshutdown` for timeouts or authentication errors.
+
+## Set up a host
+
+This is a self-hosted infrastructure project. Plan to customize the AWS account, domain, bucket names, and deployment settings for your environment.
+
+1. **Build the server image.** Follow the [Packer guide](packer/readme.rst) to build the base AMI and then the Minecraft AMI.
+2. **Review the infrastructure.** Use the [Terraform guide](infra/README.md) and [test environment](infra/test/) to plan a full deployment. For a temporary instance to check an AMI, use [minimal](infra/minimal/readme.rst).
+3. **Deploy the app and APIs.** Review the [GitHub Actions workflows](docs/github-actions.md) and [AWS authentication setup](docs/github-actions-aws-oidc.md) before deploying to your account.
+
+## Run the web app locally
+
+With Node.js and pnpm installed, start the Worlds development server from the repository root.
+
+```sh
+cd minecraft-ui
+pnpm install --frozen-lockfile
+pnpm dev:worlds
+```
+
+This starts the frontend only. Server controls need a working API. To build the three Lambda packages locally, run `make lambdas` from the repository root with `uv` installed.
+
+## Operations
+
+- [Work with a test instance](docs/test-instance.md)
+- [Move a world between servers](docs/moving-worlds.md)
+- [Rotate the restic backup password](docs/rotate-restic-password.md)
+
+[MIT License](license)
