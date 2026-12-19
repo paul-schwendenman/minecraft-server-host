@@ -135,6 +135,7 @@ func (mb *ManifestBuilder) BuildManifests(worldName string, opts ManifestOptions
 		// build reads it to decide what to render
 		if prev, err := readManifest(manifestPath); err == nil {
 			manifest.LastRenderedEpoch = prev.LastRenderedEpoch
+			manifest.SnapshotEpoch = prev.SnapshotEpoch
 			manifest.Crop = prev.Crop
 			manifest.RangeHashes = prev.RangeHashes
 		}

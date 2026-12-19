@@ -107,6 +107,19 @@ func TestCreateOneWorld(t *testing.T) {
 		t.Errorf("a single-world backup excludes caddy: %v", args)
 	}
 
+	configPath := filepath.Join(worldsDir, "survival", "map-config.yml")
+	if slices.Contains(args, configPath) {
+		t.Fatal("included missing config")
+	}
+	if err := os.WriteFile(configPath, []byte("maps: []"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Create("survival"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains((*got)[1], configPath) {
+		t.Fatalf("missing config: %v", (*got)[1])
+	}
 	if err := c.Create("missing"); err == nil || !strings.Contains(err.Error(), "world path not found") {
 		t.Errorf("Create(missing) = %v", err)
 	}

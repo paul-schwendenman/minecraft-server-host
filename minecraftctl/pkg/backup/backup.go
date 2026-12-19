@@ -257,6 +257,20 @@ func (c *Config) Create(world string) error {
 	}
 
 	args := backupArgs(backupPath, tag)
+	if tag != "all" {
+		configPath := filepath.Join(filepath.Dir(backupPath), "map-config.yml")
+		info, err := os.Lstat(configPath)
+		switch {
+		case os.IsNotExist(err):
+			// Worlds without maps still get a normal backup.
+		case err != nil:
+			return fmt.Errorf("check map config: %w", err)
+		case info.Mode().IsRegular():
+			args = append(args, configPath)
+		default:
+			fmt.Printf("Skipping non-regular map config %s\n", configPath)
+		}
+	}
 	if tag == "all" {
 		// Caddy's TLS certificates: re-issued if lost, and only readable by
 		// the caddy user, so including them makes every `all` backup fail
