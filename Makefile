@@ -30,7 +30,10 @@ CONTROL_FUNC     ?= minecraft-test-control
 DETAILS_FUNC     ?= minecraft-test-details
 WORLD_FUNC       ?= minecraft-test-worlds
 S3_BUCKET        ?= minecraft-test-webapp
-CLOUDFRONT_DIST  ?= E35JG9QWEEVI98
+CLOUDFRONT_DIST  ?= E3BPLU2Q4JQ4EI
+# Worlds app (maps.*): its own bucket and distribution
+S3_BUCKET_MAPS   ?= minecraft-test-webapp-maps
+CLOUDFRONT_MAPS  ?= E2GIA1M21CFBMB
 
 # ============================================================
 # Top-level targets
@@ -115,14 +118,14 @@ endif
 
 deploy-ui-worlds:
 	@echo "🌐 Deploying web UI to S3..."
-	aws s3 sync $(WORLDS_DIST)/ s3://$(S3_BUCKET)/ --delete --region $(AWS_REGION)
-ifdef CLOUDFRONT_DIST
+	aws s3 sync $(WORLDS_DIST)/ s3://$(S3_BUCKET_MAPS)/ --delete --region $(AWS_REGION)
+ifdef CLOUDFRONT_MAPS
 	@echo "💨 Invalidating CloudFront cache..."
 	aws cloudfront create-invalidation \
-		--distribution-id $(CLOUDFRONT_DIST) \
+		--distribution-id $(CLOUDFRONT_MAPS) \
 		--paths '/*'
 endif
-	@echo "✅ UI deployed to https://$(S3_BUCKET).s3.$(AWS_REGION).amazonaws.com/"
+	@echo "✅ UI deployed to https://$(S3_BUCKET_MAPS).s3.$(AWS_REGION).amazonaws.com/"
 
 .PHONY: deploy-control deploy-details deploy-worlds deploy-lambdas deploy-ui deploy-ui-worlds
 

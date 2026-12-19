@@ -24,14 +24,13 @@ AWS_PROFILE=minecraft AWS_REGION=us-east-2 aws ssm send-command \
 
 ## Before you start: keep both instances up
 
-`autoshutdown.sh` runs every 5 minutes and skips shutdown only while someone has
-an interactive SSH session (an sshd process titled `<user>@pts/N`; a plain
-`ssh host cmd` doesn't count). **If no `minecraft@`
-service is running, it powers off at the first check** — it does not know about
-copies, map builds or backups in progress.
+`autoshutdown.sh` runs every 5 minutes. It waits for interactive SSH sessions (an
+sshd process titled `<user>@pts/N`; a plain `ssh host cmd` doesn't count), open
+`minecraftctl console`s, world switches, map builds and uploads, and restic
+backups. It does **not** know about the copy in step 2, and **if no `minecraft@`
+service is running, it powers off at the first check**.
 
-- Stay SSH'd in to both hosts for the whole copy (AMIs built before
-  2026-10-12 on Ubuntu 26.04 can't see SSH sessions, so use the timer there), or
+- Stay SSH'd in to both hosts for the whole copy, or
 - `sudo systemctl stop autoshutdown.timer` on the host. `stop` (not `disable`)
   lasts until the next boot, so the timer comes back on its own.
 
@@ -40,7 +39,7 @@ copies, map builds or backups in progress.
 ```bash
 minecraftctl world list          # on both hosts
 df -h /srv/minecraft-server       # room for the world on the destination?
-id minecraft                      # uid must match on both (pinned to 996)
+id minecraft                      # uid must match on both (pinned to 25565)
 ls /opt/minecraft/jars/           # destination has the world's server jar?
 ```
 
@@ -92,11 +91,11 @@ Two different backups, and you want both:
 | Command | Covers |
 |---|---|
 | `minecraftctl backup create <world>` | only `<world>/world/` (tag `<world>`) |
-| `minecraftctl backup create all` | all of `/srv/minecraft-server` except logs and crash reports (tag `all`) |
+| `minecraftctl backup create all` | all of `/srv/minecraft-server` except logs, crash reports and `caddy/` (tag `all`) |
 
-Only the per-world backup has a timer, and only for registered worlds. **A world's
-`server.properties`, `ops.json`, `whitelist.json` and `map-config.yml` are only in
-`all` snapshots**, which nothing runs on a schedule. After a move, run both:
+Registered worlds get a daily per-world backup. **A world's `server.properties`,
+`ops.json`, `whitelist.json` and `map-config.yml` are only in `all` snapshots**,
+which run weekly. After a move, don't wait for the timers; run both:
 
 ```bash
 sudo systemctl start --no-block minecraft-world-backup@<world>.service
@@ -112,18 +111,8 @@ sudo -u minecraft minecraftctl backup list <world>
 aws s3 ls s3://minecraft-prod-backups/snapshots/      # from the laptop
 ```
 
-Expect `backup create all` to end with **exit status 1** and the unit marked
-failed: `/srv/minecraft-server/caddy/` belongs to caddy and the minecraft user
-can't read it. Restic exits 3 when it saved the snapshot but skipped unreadable
-files, and minecraftctl reports any error as exit 1, so the unit sees 1. Look
-for `snapshot <id> saved` in the journal, and check that every `permission
-denied` line is under `caddy/`:
-
-```bash
-journalctl -u <unit> | grep -i 'permission denied' | grep -v caddy   # expect nothing
-```
-
-Caddy re-issues its certs, so losing that directory isn't a problem.
+Both should exit 0. `caddy/` is left out because only the caddy user can read it;
+Caddy re-issues its certs, so losing it isn't a problem.
 
 Once both snapshots are in S3 the destination owns the world, and the source
 copy can be deleted.
@@ -165,13 +154,14 @@ What to expect:
   isn't running; those steps are allowed to fail.
 - Map builds share one lock. **A long build blocks every other world's scheduled
   map build**, including `default`, until it finishes.
-- Builds are incremental and skipped when the world's mtime hasn't changed, so a
-  first render is a one-time cost. An interrupted build picks up where it stopped.
+- Builds are incremental, and a map is skipped when no region file it covers has
+  changed, so a first render is a one-time cost. An interrupted build picks up where it stopped.
 - Actual first render of `old` on a t3.medium (2026-09-24): 7 ranges in 27 min
   (~4 min each), full overworld 58 min, nether 3 min, End 7 min. That's 1 h 36 min
   wall-clock and ~3 h of CPU. The map upload that followed took another 11 min.
-- Rendering doesn't upload anything. The map reaches S3 (and the site) only when
-  `minecraft-map-backup@<world>.service` runs.
+- A successful build through the service starts `minecraft-map-backup@<world>`,
+  which uploads the map to S3 (and the site). `minecraftctl map build now` by hand
+  doesn't upload.
 
 ## 5. Tracking progress
 
@@ -192,36 +182,22 @@ sudo journalctl -u minecraft-world-backup@<world> | tail
 
 ## 6. Shutting down when the work is done
 
-Until there's a built-in option (see
-[plans/shutdown-after-jobs-plan.md](plans/shutdown-after-jobs-plan.md)), stop
-the autoshutdown timer and run a one-off waiter:
+Start the jobs, disconnect, and leave the rest to autoshutdown. It waits for
+running map builds, uploads and backups, then powers off as usual. If you stopped
+the timer for the copy, start it again first:
 
 ```bash
-sudo systemctl stop autoshutdown.timer
-sudo systemd-run --unit=old-migration-finish /bin/bash -c '
-running() { case $(systemctl show -p ActiveState --value $1) in activating|active|reloading|deactivating) return 0;; *) return 1;; esac; }
-deadline=$(($(date +%s)+14400))                     # 4h hard cap
-while running minecraft-world-backup@<world>.service || running minecraft-map-build@<world>.service; do
-  [ $(date +%s) -ge $deadline ] && { logger -t old-migration "cap hit"; systemctl poweroff; exit 0; }
-  sleep 60
-done
-systemctl start minecraft-map-backup@<world>.service  # upload the map
-logger -t old-migration "done, powering off"
-systemctl poweroff'
+sudo systemctl start autoshutdown.timer
 ```
-
-Watch it with `systemctl status old-migration-finish` and `journalctl -t old-migration -f`.
-Cancel with `sudo systemctl stop old-migration-finish && sudo systemctl start autoshutdown.timer`.
 
 > **Pitfall:** don't use `systemctl is-active` to test whether a oneshot job is
 > still running. While it runs, the unit is `activating`, and `is-active` counts
-> only `active`, so it reports the job as finished straight away. The first waiter
-> on 2026-09-24 did this: it uploaded a near-empty map and powered off 3 minutes
-> in, killing the backup and the build. Check `ActiveState` as above.
+> only `active`, so it reports the job as finished straight away. Check
+> `systemctl show -p ActiveState --value <unit>` instead.
 
 ## 7. Afterwards
 
-- `minecraftctl world register <world>` to make it a regular world (service plus
+- `minecraftctl world register <world>` to make it a regular world (enables its
   map-build, world-backup and map-backup timers). It uses the same ports as the
   other worlds (25565, RCON 25575), so only one world can run at a time.
 - Delete the source copy once the destination's snapshots are confirmed.

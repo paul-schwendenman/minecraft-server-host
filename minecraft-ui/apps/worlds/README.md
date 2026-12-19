@@ -11,14 +11,14 @@ pnpm dev
 
 ## Deployment
 
-**CI/CD (recommended):** Push changes to `master` branch. The `worlds-deploy.yml` workflow automatically builds and deploys to S3/CloudFront.
+**CI/CD (recommended):** Push changes to `master` branch. The `worlds-deploy.yml` workflow builds and deploys to test. To deploy to prod, run it by hand from GitHub Actions.
 
 **Manual:**
 
 ```bash
 pnpm build
-aws s3 sync build/ s3://minecraft-test-webapp --delete
-aws cloudfront create-invalidation --distribution-id E35JG9QWEEVI98 --paths "/*"
+aws s3 sync build/ s3://minecraft-test-webapp-maps --delete
+aws cloudfront create-invalidation --distribution-id E2GIA1M21CFBMB --paths "/*"
 ```
 
 ## Building

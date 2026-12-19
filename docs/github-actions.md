@@ -6,10 +6,10 @@ This document describes all GitHub Actions workflows in this repository.
 
 | Workflow | Trigger | Purpose |
 |----------|---------|---------|
-| [Packer Build](#packer-build) | Push to master, manual | Builds AMIs for EC2 instances |
+| [Packer Build](#packer-build) | Push to master, minecraftctl release, manual | Builds AMIs for EC2 instances |
 | [Deploy Lambdas](#deploy-lambdas) | Push to master, manual | Builds and deploys Lambda functions |
 | [Deploy Worlds App](#deploy-worlds-app) | Push to master, manual | Builds and deploys Worlds UI to S3/CloudFront |
-| [Deploy Manager App](#deploy-manager-app) | Manual only | Builds and deploys Manager UI (legacy) |
+| [Deploy Manager App](#deploy-manager-app) | Push to master, manual | Builds and deploys Manager UI (legacy) |
 | [AMI Cleanup](#ami-cleanup) | Weekly, manual | Removes old AMIs to reduce costs |
 | [Packer Validation](#packer-validation) | Pull request | Validates Packer configuration |
 | [Lambda Validation](#lambda-validation) | Pull request | Validates Python Lambda functions |
@@ -18,6 +18,7 @@ This document describes all GitHub Actions workflows in this repository.
 | [Go Validation](#go-validation) | Pull request | Validates minecraftctl Go code |
 | [minecraftctl Release](#minecraftctl-release) | Tag push, manual | Builds and releases minecraftctl binaries |
 | [Check for unmined-cli Updates](#check-for-unmined-cli-updates) | Weekly, manual | Mirrors unmined-cli to S3 and refreshes `docs/unmined-cli/` |
+| [Check for Minecraft Server JAR Updates](#check-for-minecraft-server-jar-updates) | Weekly, manual | Opens a PR adding the latest Minecraft release |
 
 ## Build Workflows
 
@@ -35,13 +36,16 @@ minecraft-ubuntu-* AMI (full server)
 
 **Triggers:**
 - Push to `master` when files in `packer/` change
+- A `cli-released` dispatch, sent after a minecraftctl release (builds the minecraft AMI)
 - Manual via `workflow_dispatch`
 
 **Change Detection:**
 The workflow detects which AMIs need rebuilding:
 - `packer/base.pkr.hcl` or `packer/scripts/base/` → rebuilds base AMI
 - `packer/minecraft.pkr.hcl` or `packer/scripts/minecraft/` → rebuilds minecraft AMI
-- `packer/scripts/shared/` or `minecraft_jars.auto.pkrvars.hcl` → rebuilds both
+- `packer/scripts/shared/`, `minecraft_jars.auto.pkrvars.hcl` or `unmined.auto.pkrvars.hcl` → rebuilds both
+
+A push or manual run skips the minecraft AMI while `minecraftctl/` has changes newer than the latest `minecraftctl-v*` tag. Releasing the CLI then builds it.
 
 **Manual Trigger Options:**
 | Input | Default | Description |
@@ -70,6 +74,7 @@ The workflow detects which lambdas need rebuilding/deploying:
 **Manual Trigger Options:**
 | Input | Default | Description |
 |-------|---------|-------------|
+| `environment` | (required) | GitHub environment: `test` or `prod` |
 | `deploy_control` | `false` | Deploy the control lambda |
 | `deploy_details` | `false` | Deploy the details lambda |
 | `deploy_worlds` | `false` | Deploy the worlds lambda |
@@ -91,7 +96,7 @@ Builds and deploys the Worlds SvelteKit app (map viewer) to S3 and CloudFront at
 
 **Triggers:**
 - Push to `master` when files in `minecraft-ui/apps/worlds/` or `minecraft-ui/libs/` change
-- Manual via `workflow_dispatch`
+- Manual via `workflow_dispatch` (pick the environment; pushes deploy to `test`)
 
 **Environment Variables (per GitHub environment):**
 | Variable | Description |
@@ -109,7 +114,7 @@ Builds and deploys the Manager Vite/Svelte app (EC2 control panel) to S3 and Clo
 
 **Triggers:**
 - Push to `master` when files in `minecraft-ui/apps/manager/` or `minecraft-ui/libs/` change
-- Manual via `workflow_dispatch`
+- Manual via `workflow_dispatch` (pick the environment; pushes deploy to `test`)
 
 **Environment Variables (per GitHub environment):**
 | Variable | Description |
@@ -171,9 +176,21 @@ Checks unmined.net's rolling `-dev` build for a new unmined-cli release. unmined
 
 **Behavior:**
 - Compares the downloaded tarball's SHA256 against the pin file.
-- On a change (or always, for a manual run): uploads the tarball to the shared `minecraft-server-host-artifacts` S3 bucket (see [S3 Build Artifacts Plan](plans/s3-build-artifacts-plan.md)), rewrites `packer/unmined.auto.pkrvars.hcl`, and regenerates `docs/unmined-cli/` (README plus one help-text file per module/verb) from that same tarball.
+- On a change (or always, for a manual run): uploads the tarball to the shared `minecraft-server-host-artifacts` S3 bucket (see [the plan](plans/unmined-cli-docs-plan.md)), rewrites `packer/unmined.auto.pkrvars.hcl`, and regenerates `docs/unmined-cli/` (README plus one help-text file per module/verb) from that same tarball.
 - Opens or updates a PR on a fixed `unmined-update` branch (see the comment in the workflow for why the branch is fixed rather than per-version).
 - The base AMI build (`packer-build.yml`) reads the pin file and presigns a URL into the S3 mirror at build time; the build instance itself never gets AWS credentials.
+
+### Check for Minecraft Server JAR Updates
+
+**File:** `minecraft-jar-update.yml`
+
+**Triggers:**
+- Weekly on Mondays at 10:00 AM UTC
+- Manual via `workflow_dispatch`
+
+**Behavior:**
+- Reads the latest release from Mojang's version manifest.
+- If `packer/minecraft_jars.auto.pkrvars.hcl` doesn't list it, opens a PR that adds its URL and SHA256.
 
 ## Validation Workflows
 

@@ -11,14 +11,14 @@ pnpm dev
 
 ## Deployment
 
-**CI/CD:** Manually trigger `manager-deploy.yml` workflow from GitHub Actions (this is a legacy app, not auto-deployed).
+**CI/CD (recommended):** Push changes to `master`. The `manager-deploy.yml` workflow deploys to test when this app or `libs/` changes. To deploy to prod, run it by hand from GitHub Actions.
 
 **Manual:**
 
 ```bash
 pnpm build
 aws s3 sync dist/ s3://minecraft-test-webapp --delete
-aws cloudfront create-invalidation --distribution-id E35JG9QWEEVI98 --paths "/*"
+aws cloudfront create-invalidation --distribution-id E3BPLU2Q4JQ4EI --paths "/*"
 ```
 
 Or use `make deploy-ui` from repo root.

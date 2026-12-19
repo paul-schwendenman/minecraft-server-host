@@ -1,5 +1,7 @@
 # Plan: mirror unmined-cli in S3 and keep a versioned copy of its docs
 
+Status: **done** (2026-09-22). It mentions `s3-build-artifacts-plan.md`, an earlier plan this one replaced (removed; see git history).
+
 Combines the unmined half of `s3-build-artifacts-plan.md` (S3 artifact mirror) with a checked-in copy of the unmined-cli help output. Both are done by the existing `unmined-update` workflow, from the same downloaded tarball.
 
 ## Context
