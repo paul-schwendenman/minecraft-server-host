@@ -307,11 +307,15 @@ func TestBuildMapFormatChangeKeepsOldTilesWhenRangeFails(t *testing.T) {
 		Ranges: []config.MapRange{{Name: "spawn", Radius: 100}},
 	}
 	defaults := config.MapDefaults{ImageFormat: "webp", ChunkProcessors: 1}
-	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, BuildOptions{WorldName: "w"}); err != nil {
-		t.Fatalf("buildMap: %v", err)
+	if err := b.buildMap(mapDef, defaults, worldDir, worldMaps, BuildOptions{WorldName: "w"}); err == nil || !strings.Contains(err.Error(), "spawn") {
+		t.Fatalf("buildMap = %v, want an error naming the failed range", err)
 	}
 	if !exists(oldTile) {
 		t.Error("old jpeg tile removed although a range failed to render")
+	}
+	// The base map is converted, so the next build mustn't start over
+	if exists(filepath.Join(worldMaps, "overworld", formatChangeMarker)) {
+		t.Error("format change marker left after the base map was converted")
 	}
 }
 

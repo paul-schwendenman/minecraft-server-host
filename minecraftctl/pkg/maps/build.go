@@ -63,7 +63,8 @@ type BuildOptions struct {
 	Schedule string
 }
 
-// Build builds maps for a world according to its map-config.yml
+// Build builds maps for a world according to its map-config.yml. A map that
+// fails doesn't stop the others; the error names every one that failed.
 func (b *Builder) Build(opts BuildOptions) error {
 	// Acquire lock if not disabled
 	var fileLock *lock.FileLock
@@ -110,11 +111,15 @@ func (b *Builder) Build(opts BuildOptions) error {
 		return fmt.Errorf("failed to create maps directory: %w", err)
 	}
 
+	var failed []string
 	for _, p := range plans {
 		if err := b.runPlan(p, opts); err != nil {
 			log.Error().Err(err).Str("map", p.Map).Msg("failed to build map")
-			continue
+			failed = append(failed, fmt.Sprintf("map %s: %v", p.Map, err))
 		}
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("%d of %d map(s) failed: %s", len(failed), len(plans), strings.Join(failed, "; "))
 	}
 
 	return nil
@@ -231,17 +236,25 @@ func (b *Builder) runPlan(p MapPlan, opts BuildOptions) error {
 		propsMode = st.Mode().Perm()
 	}
 
+	// The restore above doesn't run if the build is killed, so a format change
+	// also leaves a marker until it's done
+	if p.FormatChanged {
+		if err := writeFormatChangeMarker(mapOutput, p.PrevFormat); err != nil {
+			return err
+		}
+	}
+
 	// The manifest records when the render started, not when it ended: a
 	// region saved during the render is newer than this and renders next time
 	started := time.Now()
 
 	hashes := map[string]string{}
-	rangeFailed := false
+	var failedRanges []string
 	for _, i := range p.rangeIdx {
 		r := mapDef.Ranges[i]
 		if err := b.buildRange(r, mapDef, defaults, worldDir, mapOutput, zoomout, zoomin, opts.LogLevel, p.rangeForced(i)); err != nil {
 			log.Error().Err(err).Str("range", r.Name).Msg("failed to build range")
-			rangeFailed = true
+			failedRanges = append(failedRanges, r.Name)
 			continue
 		}
 		hashes[p.keys[i]] = p.hashes[i]
@@ -274,7 +287,15 @@ func (b *Builder) runPlan(p MapPlan, opts BuildOptions) error {
 	}
 
 	if p.FormatChanged {
-		b.removeOldFormatTiles(mapDef.Name, mapOutput, defaults.ImageFormat, rangeFailed)
+		b.removeOldFormatTiles(mapDef.Name, mapOutput, defaults.ImageFormat, len(failedRanges) > 0)
+		// Also after a failed range: the base map is converted, and the range
+		// has no stored hash, so the next build renders just that range
+		if err := os.Remove(filepath.Join(mapOutput, formatChangeMarker)); err != nil {
+			return fmt.Errorf("failed to remove format change marker: %w", err)
+		}
+	}
+	if len(failedRanges) > 0 {
+		return fmt.Errorf("failed to render: %s", strings.Join(failedRanges, ", "))
 	}
 	return nil
 }
@@ -523,6 +544,32 @@ func (b *Builder) addMapOptions(args []string, opts config.MapOptions) []string 
 		}
 	}
 	return args
+}
+
+// formatChangeMarker is a file in a map's output directory that exists while
+// the map is being converted to another image format. It holds the old format.
+// uNmINeD writes the new format to its properties file early on, so after a
+// killed build that file alone looks like the conversion had finished.
+const formatChangeMarker = ".format-change"
+
+func writeFormatChangeMarker(mapOutput, from string) error {
+	if err := os.WriteFile(filepath.Join(mapOutput, formatChangeMarker), []byte(from+"\n"), 0644); err != nil {
+		return fmt.Errorf("failed to write format change marker: %w", err)
+	}
+	return nil
+}
+
+// interruptedFormatChange returns the format an unfinished conversion started
+// from, or "" if there isn't one
+func interruptedFormatChange(mapOutput string) string {
+	data, err := os.ReadFile(filepath.Join(mapOutput, formatChangeMarker))
+	if err != nil {
+		return ""
+	}
+	if from := strings.TrimSpace(string(data)); from != "" {
+		return from
+	}
+	return "unknown" // killed while writing the marker
 }
 
 var imageFormatRe = regexp.MustCompile(`imageFormat:\s*"([^"]*)"`)

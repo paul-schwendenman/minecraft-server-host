@@ -3,6 +3,7 @@ package backup
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -196,17 +197,32 @@ func (c *Config) runResticOutput(args ...string) (string, error) {
 	return string(out), err
 }
 
-// InitRepository initializes the restic repository if it doesn't exist
+// exitNoRepository is restic's exit code (0.17+) when the repository doesn't
+// exist. Others include 11 (couldn't lock it) and 12 (wrong password).
+const exitNoRepository = 10
+
+// InitRepository initializes the restic repository if it doesn't exist. Any
+// other failure to open it is returned as is.
 func (c *Config) InitRepository() error {
 	// Check if repo exists by reading its config, which (unlike listing
 	// snapshots) doesn't grow with the repository
-	_, err := c.runResticOutput("cat", "config")
+	out, err := c.runResticOutput("cat", "config")
 	if err == nil {
 		return nil // Repo already exists
 	}
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != exitNoRepository {
+		if msg := strings.TrimSpace(out); msg != "" {
+			return fmt.Errorf("can't open the repository: %w: %s", err, msg)
+		}
+		return fmt.Errorf("can't open the repository: %w", err)
+	}
 
 	fmt.Println("Initializing restic repository...")
-	return c.runRestic("init")
+	if err := c.runRestic("init"); err != nil {
+		return fmt.Errorf("failed to initialize repository: %w", err)
+	}
+	return nil
 }
 
 // List shows available snapshots, optionally filtered by tag
@@ -221,7 +237,7 @@ func (c *Config) List(tag string) error {
 // Create creates a new backup
 func (c *Config) Create(world string) error {
 	if err := c.InitRepository(); err != nil {
-		return fmt.Errorf("failed to initialize repository: %w", err)
+		return err
 	}
 
 	var backupPath string
