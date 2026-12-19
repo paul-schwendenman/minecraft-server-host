@@ -305,6 +305,37 @@ open, the same as for an SSH session. A remote console has no log and no autoshu
 hold. A dropped RCON connection (a server restart) fails that one command, and the
 next command reconnects. The failed command isn't resent.
 
+### Off-box map builds
+
+Per-world backups include a regular `map-config.yml` alongside `world/` when
+present. Check the restored configuration before rendering older snapshots.
+A restore to the original location can also replace that configuration.
+
+For off-box change detection, `minecraftctl map input-hash default
+--worlds-dir "$restored/srv/minecraft-server"` prints a SHA-256 digest over
+the map config, relative paths and contents of Anvil and legacy region files
+(including external chunks), and the level fields read by the CLI except
+`LastPlayed`. It ignores player activity files and file mtimes. Compare the
+builder image and render overrides separately. Run against a stable restore.
+
+Use the pinned snapshot's restic `time` and an empty output directory.
+The map manifest keeps the actual render time and a separate `snapshot_epoch`
+for region comparisons. Older and live manifests fall back to render time.
+Region timestamps alone cannot detect deleted regions or every config change.
+
+```bash
+minecraftctl map build now default --snapshot-time 2026-12-18T12:00:00Z \
+  --worlds-dir "$restored/srv/minecraft-server" --maps-dir "$output"
+minecraftctl map manifest default --worlds-dir "$restored/srv/minecraft-server" --maps-dir "$output"
+minecraftctl map publish-plan "$output/default" --previous "$state/published.json" > "$state/next.json"
+```
+
+Omit `--previous` for a first publish. Keep plan files outside the output.
+The JSON contains SHA-256 digests keyed by relative path, an `upload` list
+and `upload_bytes`. Run only on validated, complete output. This command
+never uploads or deletes files. Publish payloads before manifests and save
+the new plan as the baseline for that directory only after success.
+
 ### Backups
 
 ```bash

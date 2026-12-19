@@ -644,3 +644,74 @@ MOCK
     [ "$status" -eq 0 ]
     assert_mock_called_with "poweroff"
 }
+
+mock_idle_systemd() {
+    cat > "${MOCK_BIN}/systemctl" <<'MOCK'
+#!/usr/bin/env bash
+case "$1" in
+  list-jobs) echo "${JOBS:-}" ;;
+  list-units) echo "${WORLDS:-}" ;;
+esac
+MOCK
+    chmod +x "${MOCK_BIN}/systemctl"
+    export MC_MAP_BUILD_MODE=shutdown
+    export WORLDS="minecraft@world.bak.service loaded active running Minecraft"
+    create_mock "minecraftctl" 0 "There are 0 of a max of 20 players online"
+    touch "${STATE_DIR}/no_one_playing"
+}
+
+@test "shutdown queues the idle job for the running world, then powers off on a later tick" {
+    mock_idle_systemd
+    run bash "$SCRIPT"
+    [ "$status" -eq 0 ]
+    [ "$(cat "${STATE_DIR}/idle-world")" = world.bak ]
+    assert_mock_called_with "systemctl --no-block start minecraft-idle.service"
+    ! assert_mock_called_with poweroff
+
+    export WORLDS=""
+    export JOBS="45 minecraft-idle.service start waiting"
+    run bash "$SCRIPT"
+    [ "$status" -eq 0 ]
+    ! assert_mock_called_with poweroff
+    unset JOBS
+    run bash "$SCRIPT"
+    [ "$status" -eq 0 ]
+    assert_mock_called_with poweroff
+}
+
+@test "idle action stop keeps the host running after the world stops" {
+    mock_idle_systemd
+    export IDLE_ACTION=stop MC_MAP_BUILD_MODE=disabled
+    run bash "$SCRIPT"
+    [ "$status" -eq 0 ]
+    assert_mock_called_with "systemctl --no-block start minecraft-idle.service"
+    export WORLDS=""
+    run bash "$SCRIPT"
+    [ "$status" -eq 0 ]
+    ! assert_mock_called_with poweroff
+}
+
+@test "local shutdown refuses to stop two worlds based on one player count" {
+    mock_idle_systemd
+    export WORLDS="$WORLDS"$'\nminecraft@second.service loaded active running Minecraft'
+    run bash "$SCRIPT"
+    [ "$status" -ne 0 ]
+    ! assert_mock_called_with "start minecraft-idle.service"
+    ! assert_mock_called_with poweroff
+}
+
+@test "offbox and disabled retain world backup protection without local rendering" {
+    mock_idle_systemd
+    for mode in offbox disabled; do
+        export MC_MAP_BUILD_MODE="$mode"
+        mock_processes "minecraftctl backup create world.bak"
+        run bash "$SCRIPT"
+        [ "$status" -eq 0 ]
+        ! assert_mock_called_with poweroff
+    done
+    mock_processes "minecraftctl map build now other"
+    run bash "$SCRIPT"
+    [ "$status" -eq 0 ]
+    assert_mock_called_with poweroff
+    ! assert_mock_called_with "start minecraft-idle.service"
+}

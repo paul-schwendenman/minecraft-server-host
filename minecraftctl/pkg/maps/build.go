@@ -50,16 +50,17 @@ func NewBuilder() *Builder {
 
 // BuildOptions control map building behavior
 type BuildOptions struct {
-	WorldName   string
-	MapName     string // If empty, build all maps
-	Force       bool
-	RangesOnly  bool // Render every range and skip the base map
-	Clean       bool
-	LockFile    string        // Lock file path (empty = use config default)
-	LockTimeout time.Duration // Lock timeout (0 = block forever)
-	NoLock      bool          // Disable file locking
-	NonBlocking bool          // Exit immediately if lock is held
-	LogLevel    string        // unmined log level (verbose, debug, information, warning, error, fatal)
+	WorldName     string
+	SnapshotEpoch int64  // Restic snapshot start in Unix seconds, zero for a live world
+	MapName       string // If empty, build all maps
+	Force         bool
+	RangesOnly    bool // Render every range and skip the base map
+	Clean         bool
+	LockFile      string        // Lock file path (empty = use config default)
+	LockTimeout   time.Duration // Lock timeout (0 = block forever)
+	NoLock        bool          // Disable file locking
+	NonBlocking   bool          // Exit immediately if lock is held
+	LogLevel      string        // unmined log level (verbose, debug, information, warning, error, fatal)
 	// Schedule is the trigger that started the build: "periodic" or "daily"
 	// from the systemd timers, "" for a build run by hand. It decides which
 	// maps' schedules are built; MapName and Force override it.
@@ -284,7 +285,7 @@ func (b *Builder) runPlan(p MapPlan, opts BuildOptions) error {
 	}
 
 	// Update manifest
-	m := Manifest{LastRendered: started.Format(time.RFC3339), LastRenderedEpoch: started.Unix(), Crop: crop, RangeHashes: hashes}
+	m := Manifest{SnapshotEpoch: opts.SnapshotEpoch, LastRendered: started.Format(time.RFC3339), LastRenderedEpoch: started.Unix(), Crop: crop, RangeHashes: hashes}
 	if err := b.writeBuildManifest(mapOutput, opts.WorldName, mapDef, m); err != nil {
 		return err
 	}
@@ -364,6 +365,7 @@ func (b *Builder) renderRangesOnly(p MapPlan, defaults config.MapDefaults, world
 	if p.manifest != nil {
 		m.LastRendered = p.manifest.LastRendered
 		m.LastRenderedEpoch = p.manifest.LastRenderedEpoch
+		m.SnapshotEpoch = p.manifest.SnapshotEpoch
 		m.Crop = p.manifest.Crop
 	}
 	if err := b.writeBuildManifest(p.mapOutput, opts.WorldName, mapDef, m); err != nil {

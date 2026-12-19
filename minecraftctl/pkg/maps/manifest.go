@@ -17,6 +17,8 @@ type Manifest struct {
 	Path              string `json:"path,omitempty"`
 	LastRendered      string `json:"last_rendered"`
 	LastRenderedEpoch int64  `json:"last_rendered_epoch"`
+	// SnapshotEpoch is the backup start time for restored worlds.
+	SnapshotEpoch int64 `json:"snapshot_epoch,omitempty"`
 	// Crop is the --area the base map last rendered with ("" for the whole
 	// dimension), so a changed crop re-renders the map
 	Crop string `json:"crop,omitempty"`
@@ -24,6 +26,14 @@ type Manifest struct {
 	// (see rangeHash), so a build on an unchanged world renders only new or
 	// changed ranges. Only ranges that rendered successfully are listed.
 	RangeHashes map[string]string `json:"range_hashes,omitempty"`
+}
+
+// A later session may save regions before an earlier snapshot finishes rendering.
+func (m Manifest) regionCutoff() int64 {
+	if m.SnapshotEpoch > 0 {
+		return m.SnapshotEpoch
+	}
+	return m.LastRenderedEpoch
 }
 
 // readManifest reads a manifest.json file

@@ -1,1 +1,2 @@
 minecraft ALL=(root) NOPASSWD: /sbin/poweroff
+minecraft ALL=(root) NOPASSWD: /usr/bin/systemctl --no-block start minecraft-idle.service

@@ -145,6 +145,10 @@ func Init(cfgFile string) error {
 
 // InitWithEnvFile initializes the configuration system with an optional env file
 func InitWithEnvFile(cfgFile, envFilePath string) error {
+	// Host policy lives on the root disk, independent of the attached world's secrets.
+	if policy, err := envfile.Load("/etc/minecraft-maps.env"); err == nil {
+		policy.ExportIfNotSet()
+	}
 	// Auto-load minecraft.env to set RCON environment variables
 	// This makes RCON commands work without manually exporting env vars
 	if envFilePath == "" {

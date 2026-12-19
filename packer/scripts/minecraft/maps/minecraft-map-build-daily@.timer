@@ -1,4 +1,5 @@
 [Unit]
+ConditionPathExists=!/etc/minecraft-maps.env
 Description=Daily map build for %i
 
 [Timer]

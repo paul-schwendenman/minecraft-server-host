@@ -7,6 +7,7 @@ Type=oneshot
 TimeoutStartSec=2min
 User=minecraft
 EnvironmentFile=-/etc/minecraft.env
+EnvironmentFile=-/etc/minecraft-maps.env
 ExecStart=/usr/local/bin/autoshutdown.sh
 # Idle-check state (/run/autoshutdown), owned by User= and kept until reboot
 RuntimeDirectory=autoshutdown

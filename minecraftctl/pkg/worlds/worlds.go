@@ -540,6 +540,10 @@ func RegisterWorld(worldName string) error {
 
 // WorldTimers returns the timers enabled for a registered world.
 func WorldTimers(worldName string) []string {
+	// Only older installations without a host policy schedule periodic maps.
+	if os.Getenv("MC_MAP_BUILD_MODE") != "" {
+		return []string{fmt.Sprintf("minecraft-world-backup@%s.timer", worldName)}
+	}
 	return []string{
 		fmt.Sprintf("minecraft-map-build@%s.timer", worldName),
 		fmt.Sprintf("minecraft-map-build-daily@%s.timer", worldName),

@@ -1,0 +1,18 @@
+# Small overworld fixture for the test default snapshots.
+defaults:
+  zoomout: 2
+  zoomin: 0
+  imageformat: webp
+  chunkprocessors: 4
+maps:
+  - name: overworld
+    dimension: overworld
+    output_subdir: overworld
+    options:
+      shadows: off
+    ranges:
+      - name: spawn_area
+        center: [0, 0]
+        radius: 2048
+        zoomout: 1
+        zoomin: 1

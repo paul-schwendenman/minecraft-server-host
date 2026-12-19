@@ -37,3 +37,12 @@ func TestEnableWorldTimers(t *testing.T) {
 		t.Errorf("enable --now = %v, want %v", enabledNow, wantNow)
 	}
 }
+
+func TestExplicitMapModeKeepsOnlyWorldBackup(t *testing.T) {
+	for _, mode := range []string{"offbox", "disabled", "shutdown"} {
+		t.Setenv("MC_MAP_BUILD_MODE", mode)
+		if got := WorldTimers("w"); !reflect.DeepEqual(got, []string{"minecraft-world-backup@w.timer"}) {
+			t.Errorf("%s timers: %v", mode, got)
+		}
+	}
+}

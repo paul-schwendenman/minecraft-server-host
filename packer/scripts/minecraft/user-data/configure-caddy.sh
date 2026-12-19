@@ -36,6 +36,7 @@ ${DOMAIN} {
 }
 EOF
 
-sudo systemctl reload caddy
+sudo systemctl enable caddy
+sudo systemctl reload-or-restart caddy
 
 echo "Caddy configured for ${DOMAIN} (certs stored in ${CADDY_DATA_DIR})"

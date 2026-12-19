@@ -106,7 +106,9 @@ func Run(env Env) []Result {
 	running := c.checkUnits(worldNames)
 	c.checkRcon(running)
 	c.checkRestic()
-	c.checkUnmined()
+	if mode := os.Getenv("MC_MAP_BUILD_MODE"); mode == "" || mode == "shutdown" {
+		c.checkUnmined()
+	}
 	return c.results
 }
 

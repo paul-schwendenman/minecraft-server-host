@@ -75,7 +75,9 @@ var worldListCmd = &cobra.Command{
 				backupEnabled, _ := systemd.IsEnabled(backupTimer)
 
 				timers := ""
-				if buildEnabled {
+				if mode := os.Getenv("MC_MAP_BUILD_MODE"); mode != "" {
+					timers += "maps=" + mode + " "
+				} else if buildEnabled {
 					timers += "✓ build "
 				} else {
 					timers += "✗ build "
@@ -221,7 +223,7 @@ func printCreatePlan(w io.Writer, plan *worlds.CreatePlan) {
 var worldRegisterCmd = &cobra.Command{
 	Use:               "register <world-name>",
 	Short:             "Register an existing world's systemd timers",
-	Long:              "Register an existing world by enabling its map-build, daily map-build, world-backup and map-backup timers and starting the daily map-build and two backup timers, without modifying world files. The periodic map-build timer starts with the world. This is used to \"reattach\" a world from an EBS volume to a new server instance. It doesn't enable or start the world itself.",
+	Long:              "Register an existing world without modifying its files. Enable world backups and, on legacy hosts without a map mode, the periodic map timers. This is used to \"reattach\" a world from an EBS volume to a new server instance. It doesn't enable or start the world itself.",
 	Args:              cobra.ExactArgs(1),
 	ValidArgsFunction: worldCompletionFunc,
 	RunE: func(cmd *cobra.Command, args []string) error {
