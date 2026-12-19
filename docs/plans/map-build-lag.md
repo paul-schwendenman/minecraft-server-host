@@ -1,6 +1,6 @@
 # Lag while playing: map builds running back to back
 
-Found 2026-12-17 on prod (`i-0fd88c1dcadc4126b`, t3.medium: 2 vCPU / 4 GB, unlimited credits, AMI `ami-0f9f736071187dc6d`, Minecraft 26.4). Status: **implemented on this branch, not yet on prod**. Options 1 (region-based no-op check) and 2 (per-map schedule) were chosen and built on 2026-12-17; the prod rollout is a `docs/todo.md` item. This records the evidence in case the journal is lost, plus the options.
+Found 2026-12-17 on prod (`i-0fd88c1dcadc4126b`, t3.medium: 2 vCPU / 4 GB, unlimited credits, AMI `ami-0f9f736071187dc6d`, Minecraft 26.4). Status: **on prod since 2026-12-19**, to be checked over real play sessions. Options 1 (region-based no-op check) and 2 (per-map schedule) were chosen and built on 2026-12-17; the check is a `docs/todo.md` item. This records the evidence in case the journal is lost, plus the options.
 
 ## Symptom
 

@@ -44,7 +44,7 @@ Terraform configuration for the Minecraft server infrastructure on AWS.
 |--------|---------|
 | `networking/` | VPC, subnets, internet gateway, route tables |
 | `s3_buckets/` | Four buckets: webapp, webapp-maps, maps, backups |
-| `ec2_role/` | IAM role for EC2 (S3 + Route53 access) |
+| `ec2_role/` | IAM role for EC2 (S3, Route53 and SSM access) |
 | `mc_stack/` | EC2 instance, security groups, EBS volumes |
 | `api_lambda/` | Lambda functions + API Gateway + Route53 DNS |
 | `web_ui/` | CloudFront distribution + S3 bucket policies |
@@ -61,9 +61,9 @@ s3_buckets ──────────────────┐
     ↓                        ↓
 ec2_role ───→ mc_stack ───→ api_lambda
                                ↓
-                            web_ui ←── acm_certificate (prod only)
+                            web_ui ←── acm_certificate
                                ↓
-                          dns_records (prod only)
+                          dns_records
 ```
 
 ## Key Differences: Test vs Prod
@@ -72,8 +72,8 @@ ec2_role ───→ mc_stack ───→ api_lambda
 |--------|------|------|
 | Instance type | t3.small | t3.medium |
 | VPC CIDR | 10.0.0.0/16 | 10.1.0.0/16 |
-| Custom domain | No | Yes (www.{zone}) |
-| ACM certificate | No | Yes (*.{zone}) |
+| Custom domains | `www.test.{zone}`, `maps.test.{zone}` | `www.{zone}`, `maps.{zone}` |
+| ACM certificate | `*.test.{zone}` | `*.{zone}` |
 | Geo restrictions | US, CA, MX only | None |
 | Route53 zone | References existing | Creates/manages zone |
 
@@ -103,7 +103,7 @@ Each environment creates four buckets:
 | `{name}-webapp` | Manager app (www.*) | Website config, CloudFront access |
 | `{name}-webapp-maps` | Worlds app (maps.*) | Website config, CloudFront access |
 | `{name}-maps` | uNmINeD map exports | Versioning, encryption, CloudFront access |
-| `{name}-backups` | World backups | Versioning, encryption, lifecycle (Glacier 30d, delete 90d) |
+| `{name}-backups` | World backups | Versioning, encryption. No lifecycle rules: `minecraftctl backup prune` handles retention |
 
 ## CloudFront
 

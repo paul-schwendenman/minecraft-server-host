@@ -1,3 +1,8 @@
+---
+name: validate
+description: Run the full validation suite (tests, linters and formatters) across minecraftctl, the lambdas, minecraft-ui and packer, then report passes and failures. Use before creating a PR or when asked to run all checks.
+---
+
 # Validate
 
 Run full validation suite before creating a PR. Checks all subprojects.

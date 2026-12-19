@@ -7,7 +7,9 @@ incidents where a prod instance stayed up for hours with nobody playing.
 
 `autoshutdown.timer` fires 5 minutes after boot and every 5 minutes after the
 previous run. Each run of `autoshutdown.service` (oneshot, `User=minecraft`)
-walks this decision tree:
+walks this decision tree (as reviewed in September 2026; it has since learned to
+wait for world switches, open consoles, map work and backups, see
+`autoshutdown.sh`):
 
 | # | Condition | Action |
 |---|-----------|--------|
@@ -76,8 +78,8 @@ two-strike path likely never worked on the test environment either.
    is counted as the second strike, logged at `user.err`, and the box powers
    off. Trade-off: with a dead RCON plus an unwritable state dir this shuts
    down after one idle check instead of two.
-3. **Stop ownership drift.** `minecraft` is pinned to uid/gid 996 (matches the
-   current AMI and the live `default/` and `maps/` data); the Packer build
+3. **Stop ownership drift.** `minecraft` is pinned to a fixed uid/gid: 996 at
+   first, 25565 since 2026-10-10 (Ubuntu 26.04 gave 996 to dhcpcd); the Packer build
    fails if that ID is taken. `mount-ebs.sh` does a non-recursive chown of the
    volume root on first boot of each new instance.
 5. **Surface failures.** An `ERR` trap logs `Unexpected failure at line N`;
@@ -94,15 +96,14 @@ regression, and the ERR trap.
 - These are AMI-baked files: prod is unchanged until a new AMI is built and
   deployed. Until then, `sudo chown minecraft:minecraft /srv/minecraft-server`
   (non-recursive) fixes the immediate symptom on the running instance.
-- The uid 996 pin has since built successfully in CI (`packer-build` runs on Sep 21–22), and test and prod both run the resulting AMI `ami-06396b7e9fb13ffb6` (checked 2026-09-23).
-- Old files on the volume that are `997:997` (jars, logs, `minecraft.env`,
-  `world.bak*`) stay mis-owned. They are world-readable and nothing currently
-  needs to write them.
+- Files on the volume owned by old uids have since been re-owned to 25565. Restic
+  snapshots from before 2026-10-12 still have them; `backup restore` remaps.
 
 ## Deferred: hard backstop (not implemented)
 
-**Status:** layer 3 done 2026-10-10 (see below). Layers 1, 2 and 4 are
-deferred by decision. Revisit if an instance stays up unexpectedly again, or if
+**Status:** layer 3 done 2026-10-10 (see below). Layer 1 was declined
+2026-12-17: stuck jobs have time limits on their units instead. Layer 2 is open
+in [todo.md](../todo.md). Layer 4 is deferred. Revisit if an instance stays up unexpectedly again, or if
 `poweroff` is ever seen issued while EC2 still reports `running`.
 
 None of the above stops the *next* unknown bug from leaving the instance up
@@ -114,7 +115,7 @@ alarm or scheduled stop in `infra/`; the only remote stop is the manual
 
 Planned layers, cheapest first:
 
-1. **Hard uptime cap.** A separate `max-uptime.timer` (`OnBootSec=<N>h`) runs
+1. **Hard uptime cap (declined 2026-12-17).** A separate `max-uptime.timer` (`OnBootSec=<N>h`) runs
    `systemctl poweroff` as root. No RCON, SSH, player or marker-file
    dependencies. Best-effort in-game `say` about 10 minutes before. Disable
    with `systemctl stop max-uptime.timer` when debugging over SSH.
@@ -131,7 +132,7 @@ Planned layers, cheapest first:
      separately. Either still counts as 0 players.
    - `StartLimitIntervalSec=10min` / `StartLimitBurst=5`. With `RestartSec=20`,
      a world that crashes more than about 2 minutes after each start never
-     reaches the limit; layer 1 would cover that.
+     reaches the limit; only layer 1 would have covered that.
    - `stop-gate` (`/usr/local/libexec/minecraft/stop-gate`) wraps
      `ExecStopPost`. Backups run after a clean stop, or after a failure if the
      server ran 5+ minutes. Map builds run
@@ -140,19 +141,12 @@ Planned layers, cheapest first:
    instances running longer than X hours. The only layer that survives a hung
    OS. Needs Terraform and a Lambda change.
 
-Recommendation when picked up: layers 1-3, skip 4 unless the hung-OS case shows
-up in evidence.
+What's left to do: layer 2. Skip 4 unless the hung-OS case shows up in evidence.
 
-Decisions still open:
-
-- **Cap value.** Must exceed the longest legitimate session; prod boot `-1`
-  ran 7h23m. Suggested 12h.
-- **Does the boot watchdog honour an open SSH session?** Skipping lets you debug
-  a broken server, but is the same loophole that held a box up for 1h40m on
-  Sep 19. Leaning toward skipping, with the layer-1 cap applying regardless.
-- **Warn in-game before the cap fires?** Needs working RCON, so best-effort and
-  never blocking.
+Decision still open: **does the boot watchdog honour an open SSH session?**
+Skipping lets you debug a broken server, but is the same loophole that held a box
+up for 1h40m on Sep 19, and there's no uptime cap behind it.
 
 Not covered by any layer: a player leaving a client connected (AFK) overnight.
-Only the hard cap ends that; detecting "connected but idle" would be a separate
+Only the declined hard cap would end that; detecting "connected but idle" would be a separate
 feature.

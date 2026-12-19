@@ -26,7 +26,7 @@ outside a Packer build, and some of it assumes AWS:
 
 | Piece | Where | Tied to AWS? |
 |-------|-------|--------------|
-| `minecraft` user, pinned uid 996 | `base/create-minecraft-user.sh` | No |
+| `minecraft` user, pinned uid 25565 | `base/create-minecraft-user.sh` | No |
 | Java, restic, yq | `base/install_base_deps.sh` | No |
 | `minecraft@.service` | `minecraft/install_minecraft_service.sh` | No |
 | `/etc/minecraft.env` (RCON password) | `user-data/setup-env.sh` | No (but runs from user-data) |
@@ -96,12 +96,11 @@ same. Add bats cases for both actions.
 Running `setup` a second time should change nothing. Each component checks
 before it writes (file contents match, user exists with the right uid, unit
 enabled). `--dry-run` prints what would change. This fits with the
-`minecraftctl doctor` item in [minecraftctl-plan.md](minecraftctl-plan.md)
-(Phase 7): `doctor` can check that everything `setup` installed is still in place.
+existing `minecraftctl doctor`, which can check that everything `setup` installed is still in place.
 
 ### 6. Supported platforms
 
-To start with, only what the AMI is built on: Ubuntu 22.04 on amd64. `setup`
+To start with, only what the AMI is built on: Ubuntu 26.04 on amd64. `setup`
 refuses to run anywhere else unless `--force` is passed. Debian and arm64 can come
 later. arm64 needs a `minecraftctl-linux-arm64` release build and a
 different Java package.
@@ -124,8 +123,8 @@ Not part of v1.
 - **Should `deps` install Java?** The simplest path is `apt-get install
   openjdk-25-jre-headless`. The other option is downloading a pinned Temurin
   build, which works on more distros.
-- **uid 996 on other machines:** the pin exists because of the EBS volume. On a
-  fresh machine 996 might already be taken. Let `--uid` override it, and fail
+- **uid 25565 on other machines:** the pin exists because of the EBS volume. On a
+  fresh machine it might already be taken. Let `--uid` override it, and fail
   loudly as `create-minecraft-user.sh` does now.
 - **Where does `minecraft.env` live** when there's no separate data volume? Keep
   the `/srv/minecraft-server/minecraft.env` + symlink layout so both paths look the
