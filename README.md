@@ -1,5 +1,7 @@
 # Minecraft Server Host
 
+[![Web app checks](https://github.com/paul-schwendenman/minecraft-server-host/actions/workflows/web-apps.yml/badge.svg)](https://github.com/paul-schwendenman/minecraft-server-host/actions/workflows/web-apps.yml) [![MIT License](https://img.shields.io/badge/license-MIT-blue)](license) ![Minecraft Java Edition](https://img.shields.io/badge/Minecraft-Java_Edition-41752b)
+
 **Let your friends start game night without waiting for you.**
 
 Host Minecraft Java Edition in your own AWS account. Your group can pick a world and start the server from a browser, then join from Minecraft. After everyone logs off, the server shuts itself down to save on EC2 compute.
@@ -14,7 +16,7 @@ flowchart LR
     D --> E["Idle checks stop EC2"]
 ```
 
-[Explore the architecture](#architecture) · [Set up a host](#set-up-a-host) · [Run the web app locally](#run-the-web-app-locally)
+[Estimate costs](#what-does-it-cost) · [Explore the architecture](#architecture) · [Set up a host](#set-up-a-host) · [Run the web app locally](#run-the-web-app-locally)
 
 ## Choose a world
 
@@ -31,6 +33,10 @@ flowchart LR
 *The viewer here uses a static sample. A deployed server loads the interactive uNmINeD export.*
 
 **Spend less time running an empty server.** A timer checks every five minutes. With a world running, two consecutive empty checks normally stop the instance about five to ten minutes after the last player leaves. Storage and other AWS charges can continue while EC2 is stopped.
+
+## What does it cost?
+
+At 40 hours of runtime per month, the example host costs **$4.23 for compute, public IPv4 and storage**, compared with $22.03 for 730 hours. DNS, backups, traffic and other services are extra. [See the rates and assumptions](docs/hosting.md#what-does-a-month-cost).
 
 ## Architecture
 
@@ -57,11 +63,10 @@ On the host, systemd runs Minecraft and schedules idle checks. [minecraftctl](mi
 
 ## Set up a host
 
-This is a self-hosted infrastructure project. Plan to customize the AWS account, domain, bucket names, and deployment settings for your environment.
+Follow the [AWS deployment guide](docs/hosting.md) to customize the test stack, build the server image, deploy the apps and verify your first session. To try the controls without AWS, [run the local demo](#run-the-web-app-locally).
 
-1. **Build the server image.** Follow the [Packer guide](packer/readme.rst) to build the base AMI and then the Minecraft AMI.
-2. **Review the infrastructure.** Use the [Terraform guide](infra/README.md) and [test environment](infra/test/) to plan a full deployment. For a temporary instance to check an AMI, use [minimal](infra/minimal/readme.rst).
-3. **Deploy the app and APIs.** Review the [GitHub Actions workflows](docs/github-actions.md) and [AWS authentication setup](docs/github-actions-aws-oidc.md) before deploying to your account.
+> [!WARNING]
+> The example control API has no authentication. Anyone who can reach it can request a start or stop. [Review access before deploying](docs/hosting.md#decide-who-can-play-and-who-can-run-the-server).
 
 ## Run the web app locally
 
@@ -78,6 +83,14 @@ pnpm dev:worlds
 Open [the sample world](http://localhost:5173/worlds/default) to explore the dimension previews. The development server simulates the API, so you can try the controls without starting an EC2 instance.
 
 To build the three Lambda packages locally, run `make lambdas` from the repository root with `uv` installed.
+
+## FAQ
+
+**Does stopping the server erase my world?** No. The test stack stores worlds on a separate EBS volume that stays attached when EC2 stops. Keep independent backups in case of data loss.
+
+**Can we switch worlds mid-session?** Have everyone disconnect first. The app disables switching while players are online.
+
+**When can I join after pressing Start?** Wait for Controls to show the Minecraft version and player count. EC2 can be running while Minecraft is still loading the world.
 
 ## Operations
 
