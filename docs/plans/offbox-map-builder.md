@@ -1,86 +1,148 @@
-# Off-box map builder
+# Off-box map builder and local map builds
 
-Status: **idea, not started** (2026-12-17). Move map rendering off the game server's AMI. A separate builder renders maps from the world backups while the server is off, on a schedule.
+Status **agreed design, implementation pending** (2026-12-18).
 
-## Why
+Keep rendering out of play sessions. The [December lag investigation](map-build-lag.md)
+found back-to-back map builds competing with Minecraft on a t3.medium. Ship the
+existing lag fix while this work proceeds. Maps can wait until a session ends.
+Avoid scheduled compute when nobody plays for weeks or months.
 
-- Map builds compete with the game for CPU. The 2026-12-16 "Can't keep up" lag was `minecraft-map-build@default` running back to back on a t3.medium ([map-build-lag.md](map-build-lag.md)).
-- Map work adds weight to the AMI and the boot path: uNmINeD, the build/upload units and timers, the build lock, and the map-job checks in `autoshutdown.sh`.
-- A builder that doesn't need the server running can also render worlds that aren't loaded, and old snapshots.
+## One AMI, three modes
 
-## What already exists
+Set a validated `map_build_mode` on the Terraform `mc_stack` module. Use the
+same value in each environment to provision the optional builder and configure
+the host. Target `offbox` for AWS after testing. The future
+[`minecraftctl setup`](minecraftctl-setup-plan.md) defaults to `disabled` on
+standalone hosts and accepts `--map-build-mode shutdown` without AWS.
 
-- **A copy of the world off the server.** The stop-time restic backup writes a snapshot to S3 every session. The builder reads from that, not from the EBS volume: `aws_ebs_volume.world` attaches to one instance at a time, so a second reader would collide with a server start.
-- **A tool that runs anywhere.** `minecraftctl map build` / `map manifest` only need a worlds dir, a maps dir, and `/opt/unmined/unmined-cli`.
-- **An image to start from.** `packer/docker.pkr.hcl` already builds Ubuntu + uNmINeD + minecraftctl.
-- **Maps the UI reads only from S3.** The UI reads maps from the maps bucket via the worlds lambda and CloudFront, never from the server's disk. If the builder writes the same layout, nothing changes for the UI.
+| Mode | Trigger | Inputs | Output |
+| --- | --- | --- | --- |
+| `offbox` | Game EC2 instance reaches `stopped` | Restic snapshot and optional S3 cache | S3 maps bucket, served by CloudFront |
+| `shutdown` | Managed idle shutdown, after Minecraft stops | Local world and existing tiles | Local files, optional S3 upload |
+| `disabled` | None | None | Leave existing maps alone |
 
-## Design sketch
+Both builders use the same `minecraftctl map build` and `map manifest` logic.
+Retire periodic live rendering. Keep uNmINeD, Caddy and map units installed in
+the shared AMI for now. Bake them inactive and apply the selected mode at
+provisioning. Reconcile existing units on upgrades and mode changes, including
+world creation and switching so they cannot re-enable old build or upload
+timers. Keep world backups independent. Only local builds need host-side map
+locks, shutdown coordination and renderer health checks.
 
-1. **Trigger**: a nightly EventBridge schedule. A possible later addition: run as soon as the stop-time backup lands, using a marker object the server writes to S3 when the backup finishes.
-2. **Change check**: for each world, compare the newest restic snapshot ID with one stored in the map's `manifest.json` (a new field). If they match, skip the world. A new snapshot only exists after a session, so this is exact and costs no restore. The region-mtime check from the lag fix still works after a restore (restic keeps mtimes) and decides which maps in the world need rendering.
-3. **Compute**: an ECS task on Fargate Spot, or AWS Batch. Lambda is out because of its 15-minute limit (old's overworld took about 58 minutes to render). Size it around 4 vCPU and 8 GB, with enough ephemeral storage for the world plus tiles (Fargate allows up to 200 GB).
-4. **Job**: `restic restore latest --tag <world>` into scratch, pull the existing `manifest.json` files from S3, `minecraftctl map build now <world> --schedule <all>`, `map manifest --update-index`, then sync to the maps bucket.
-5. **Infra**: a new Terraform module (`map_builder`) with the ECS cluster/task definition, an ECR repo, an IAM role (read the backup bucket, read/write the maps bucket), the restic password from SSM/Secrets Manager, the schedule rule, and CloudWatch logs. Plus a CI workflow to build and push the image.
+### Local serving
 
-## What leaves the AMI
+Caddy serves only the local map directory today. Default it off, including in
+`shutdown` mode when publishing solely to S3. Allow explicit local serving in
+`shutdown` mode for hosts that want it. A standalone host can also serve the
+files with its own web server.
 
-uNmINeD, `minecraft-map-build@`/`-daily@` services and timers, `minecraft-map-backup@`, the map build lock, the map-job checks in `autoshutdown.sh`, and the uNmINeD check in `mc-healthcheck.sh`. `minecraftctl` stays, and keeps its map commands for the builder and for local use.
+- In Packer, disable and stop the packaged service in `install_base_deps.sh`.
+- Only for local serving, configure the map root, enable and start Caddy, and
+  check it in `mc-healthcheck.sh`. The current `configure-caddy.sh` assumes a
+  running service and reloads it. Skip certificate setup when serving is off.
+- Gate the game server's HTTP/HTTPS ingress in `infra/modules/mc_stack` on
+  local serving. Preserve existing certificate data and CloudFront access.
 
-## Open questions
+## Off-box workflow
 
-- **Live maps during play.** Today periodic maps rebuild every 15 minutes while someone plays. Off-box, they only update after the server stops. Decide whether that's fine, or whether to keep one cheap low-zoom map on the server and move the rest.
-- **Restore time.** This depends on world size; measure `restic restore` of `default` from inside AWS. If it's slow, keep a cached restore (EFS or a small persistent volume) and update it incrementally.
-- **Upload churn.** A fresh render gives every tile a new mtime, so `aws s3 sync` re-uploads everything. Options: `--size-only`, compare content hashes, or render into a dir seeded from S3.
-- **restic locks.** A restore takes a shared lock, but `prune` takes an exclusive one. The builder should retry, or run outside the prune window.
-- **Range renders.** Ranges-only builds save and restore `unmined.map.properties.js` (`pkg/maps/build.go`). The builder must fetch that file from S3 along with the manifests, or ranges-only builds will break.
-- **Where config lives.** `map-config.yml` sits in the world dir, so it comes with the restore. Check it's included in the restic snapshot, not excluded.
+1. Filter EC2 state changes in EventBridge to this instance and `stopped`.
+   Start a Fargate Spot task. No nightly polling or backup marker. A stop
+   does not guarantee a backup. The stop hook can skip short sessions or
+   give up after a minute of lock contention. Log stale or missing backups
+   and let the next successful backup and trigger catch up.
+2. Serialize publication per environment. Coalesce duplicate events and
+   record pending work if another run owns the lease. Recheck for newer
+   snapshots before releasing it and handle events arriving during release.
+   Recover expired leases and retry failed or interrupted tasks with bounds.
+   Support manual runs for one world, a pinned snapshot or a forced rebuild.
+   Keep historical output separate from current maps by default.
+3. Discover the latest successful per-world snapshots and pin each restore
+   to its ID. Compare with the last successfully published inputs. The same
+   ID can skip work when config and renderer inputs still match. Daily
+   `Persistent=true` timers can snapshot untouched worlds on boot. For new
+   IDs, test a cheap comparison of render inputs, including map config.
+   A restic tree hash may also change for unrelated player data. Fall back
+   to restoring and using the CLI's per-map checks when uncertain.
+4. Restore into scratch, load the previous output if available, and build
+   all due maps across schedules. Validate output before publishing. Update
+   the aggregate index using manifests for untouched worlds too. Publish
+   changed files, then manifests and index, and record success only after
+   publication succeeds. Refresh the cache from successful output.
 
-## Relationship to current work
+### Snapshot correctness
 
-- Ship the [map-build-lag](map-build-lag.md) rollout anyway. It's done and fixes the immediate lag. The builder replaces it later.
-- The map parts of [job-aware autoshutdown](shutdown-after-jobs-plan.md) (#204) become unnecessary once maps leave the box. The backup parts stay.
+- Per-world backups currently cover `<world>/world` only. Include the sibling
+  `map-config.yml` when present and test existing restore paths. For older
+  snapshots without config, require a known matching config or skip with a
+  diagnostic. Never infer deletion from missing inputs.
+- Separate render time from the source cutoff used by `pkg/maps/plan.go`.
+  A second session can change regions after snapshot A but before A's render
+  starts. Use a conservative snapshot start time for stable snapshots and
+  compare source inputs or rebuild when consistency is uncertain. Test this
+  overlap, config-only changes and deleted regions.
+- Allow restic shared lock creation and removal with narrowly scoped access.
+  Retry around exclusive prune locks. Keep backup data read-only.
 
-## Rough phases
+### Cache and publishing
 
-1. Measure: restore time and world sizes, and run one build in the docker image locally against a restored snapshot.
-2. Builder image + Terraform module on test, triggered by hand. Compare its output with the on-box maps.
-3. Nightly schedule on test, then prod. Disable the on-box map timers but leave them in the AMI.
-4. Remove map building from the AMI.
+Keep one replaceable tar archive per world in a private S3 prefix outside
+the published maps. Preserve mtimes, manifests, uNmINeD tile metadata CSVs
+and `unmined.map.properties.js` for range renders. Start with ephemeral disk.
+No EFS or persistent EBS. The review estimated about 44k files for `default`
+and 156k across worlds. Repeated PUTs could cost more than compute.
 
-## Notes from review (2026-12-18)
+Treat archives as disposable. Verify compatibility with the published
+generation. Missing, stale or corrupt archives require a clean build.
+A cache write failure should only affect the next build's performance.
+Measure whether unchanged tile hashes and mtimes survive reuse. Use content
+checks if needed. Equal size alone cannot prove equality.
 
-Added after the plan was written; nothing above was changed. Costs are estimates from list prices.
+Never run the current world-wide `sync --delete` on partial scratch output.
+A failed restore or render must leave published maps untouched. Upload only
+validated changes, defer cleanup until successful publication, and scope
+deletions to confirmed obsolete files. Test interrupted uploads and retries.
+Keep the existing S3 layout for the worlds Lambda and CloudFront.
 
-**Decided**
+### AWS resources
 
-- Maps that only update after a session are fine. No live maps during play.
-- The main goal is fixing lag. The second reason is separation: the game server is a latency-sensitive job and map rendering is a CPU-heavy batch job, and one box is doing both.
-- No cost while the server sits idle for weeks or months.
+Create the builder module only for `offbox`. Start with 4 vCPU and 8 GB RAM,
+size scratch space from measurements, and adapt `packer/docker.pkr.hcl` for
+the task. Include ECR and image CI, ECS task and cluster, EventBridge, logs,
+failure reporting and scoped IAM. Store the restic password in SSM SecureString.
+Use a public subnet with a public task IP and no inbound access to avoid an
+idle NAT gateway. Storage still incurs charges between sessions.
 
-**Corrections to the plan above**
+## Local shutdown workflow
 
-- *Trigger*: use the EC2 "stopped" state-change event (EventBridge) instead of a nightly schedule. No session, no run. Prod ran on about 11 days between 2026-11-02 and 2026-12-18.
-- *Change check*: comparing snapshot IDs isn't exact. The daily backup timers are `Persistent=true`, so a boot can snapshot every world, played or not. Compare the world's contents instead (e.g. the restic tree hash of the world's directory; untested).
+On confirmed idle, stop Minecraft gracefully, finish the configured backup,
+then render from the saved local world and optionally upload. Finally apply
+the idle action, either power off or leave the host running with Minecraft
+stopped. Keep the host awake during this sequence. Bound build and upload
+time, report failures and continue shutdown. A restart request should cancel
+the pending poweroff and stop rendering before gameplay resumes.
 
-**Reusing the last build**
+A direct EC2 stop from the web UI can bypass this flow. Catch up at the next
+managed idle shutdown or via a manual build. Avoid long renders in the OS
+poweroff path. Keep backup safeguards from the
+[job-aware shutdown plan](shutdown-after-jobs-plan.md) in every mode.
 
-- Uploads cost more than rendering. A 30 min render on 4 vCPU / 8 GB Fargate is about $0.03 on Spot. Re-uploading all of `default` (~44k files) is about $0.22, and every world (~156k files) about $0.78.
-- Preferred: one tar per world in S3 holding the last output. About $0.01/month for `default`, a single upload, and it keeps mtimes. `aws s3 sync` down also works, but means many small downloads and sets mtimes to the upload time.
-- Not EBS: 10 GB is about $0.80/month idle, and Fargate can't attach an existing volume.
-- uNmINeD keeps per-tile hashes in `tiles/*/metadata/*.csv`, which are already in the maps bucket. Reuse looks promising, but is unconfirmed on a restored world.
+## Rollout and verification
 
-**Smaller alternative: build at shutdown**
-
-When autoshutdown finds the server idle, build and upload the maps, then power off, and turn off the 15-minute timer. This separates the two jobs in time, not by machine.
-
-- For: no new infrastructure, the world and old tiles are already on the volume, and it costs a few cents per session.
-- Against: the AMI keeps uNmINeD and the map units, someone joining mid-build can still see lag, and a stop from the web UI skips the build until the next idle shutdown.
-
-**To settle before building off-box**
-
-1. Reuse test: restore two snapshots from different sessions, build the first, then build the second on top. Count changed tiles and compare with a clean render. Record restore time and world size.
-2. Overlapping runs: allow one builder at a time, and have it check for a newer snapshot before it exits.
-3. Failed backups: the stop-time backup gives up after 1 minute if the repo is locked, so that session's map waits for the next backup.
-4. Safe uploads: the sync uses `--delete`, so a failed restore or build must never reach it.
-5. Secrets and network: move the restic password to SSM, and use a public subnet (a NAT gateway is about $32/month even when idle).
+1. **Prove reuse first.** In AWS, restore two snapshots of `default` from
+   different sessions. Render A, archive and unpack its output into fresh
+   scratch, then render B over it. Compare B with a clean render, including
+   tile contents, stale files and range metadata. Record restore and render
+   times, world size, peak disk and RAM, changed tiles, upload requests,
+   bytes, duration and estimated cost per run.
+2. **Test off-box.** Add mode selection and run the builder manually against
+   isolated test output. Exercise failed backups, overlapping sessions,
+   duplicate events, cache loss and interrupted publication. Verify the UI
+   still lists untouched worlds. Test disabled mode and Caddy opt-in rules.
+3. **Test local shutdown.** Cover both idle actions, restart during rendering,
+   timeouts and local-only use without AWS. Verify new and existing worlds
+   respect the selected mode. Integrate standalone installation with setup.
+4. **Cut over test, then prod.** Stop old writers before enabling the new
+   trigger. Verify a real stop, publication and a no-change run. Check that
+   Caddy stays inactive and ports 80/443 are closed when local serving is off.
+   Roll back by disabling the new writer before restoring the previous one.
+   Keep a single AMI. Revisit optional package installation only if worthwhile.
