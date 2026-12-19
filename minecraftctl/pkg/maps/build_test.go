@@ -150,3 +150,41 @@ func TestBuildFailsOnUnreadableDimension(t *testing.T) {
 		}
 	}
 }
+
+// A marker that exists but can't be read still forces the full rebuild. If it
+// can't be rewritten either, the build fails before rendering anything.
+func TestUnreadableFormatChangeMarkerForcesRebuild(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores file permissions")
+	}
+	mapDef := config.MapDefinition{Name: "overworld", Dimension: "overworld", Ranges: []config.MapRange{{Name: "spawn", Radius: 100}}}
+	defaults := config.MapDefaults{Zoomout: 6, Zoomin: 1, ImageFormat: "webp", ChunkProcessors: 1}
+	b, worldDir, worldMaps := rangesFixture(t, mapDef, defaults)
+	opts := BuildOptions{WorldName: "w"}
+
+	p, err := planMap(mapDef, defaults, worldDir, worldMaps, opts)
+	if err != nil || p.Action != ActionSkip {
+		t.Fatalf("plan without a marker = %+v, %v, want a skip", p, err)
+	}
+
+	marker := filepath.Join(worldMaps, "overworld", formatChangeMarker)
+	if err := os.WriteFile(marker, []byte("jpeg\n"), 0); err != nil {
+		t.Fatal(err)
+	}
+	p, err = planMap(mapDef, defaults, worldDir, worldMaps, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Action != ActionFull || !p.Force || !p.FormatChanged {
+		t.Errorf("plan = %+v, want a forced full build", p)
+	}
+
+	f := &recordingUnmined{}
+	f.install(t)
+	if err := b.runPlan(p, opts); err == nil {
+		t.Error("build with an unwritable marker = nil, want an error")
+	}
+	if len(f.calls) != 0 {
+		t.Errorf("rendered %v before failing on the marker", f.calls)
+	}
+}

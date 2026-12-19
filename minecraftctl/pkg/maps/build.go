@@ -1,7 +1,9 @@
 package maps
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -561,11 +563,16 @@ func writeFormatChangeMarker(mapOutput, from string) error {
 }
 
 // interruptedFormatChange returns the format an unfinished conversion started
-// from, or "" if there isn't one
+// from, or "" if there isn't one. A marker that can't be read still counts as
+// one, with an unknown format: missing it would leave mixed tiles in place.
 func interruptedFormatChange(mapOutput string) string {
 	data, err := os.ReadFile(filepath.Join(mapOutput, formatChangeMarker))
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
 		return ""
+	}
+	if err != nil {
+		log.Warn().Err(err).Msg("can't read format change marker, assuming an interrupted format change")
+		return "unknown"
 	}
 	if from := strings.TrimSpace(string(data)); from != "" {
 		return from
