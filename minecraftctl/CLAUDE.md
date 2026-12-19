@@ -26,7 +26,7 @@ Uses [Cobra](https://github.com/spf13/cobra) for commands. Entry point: `cmd/min
 | Command | File | Description |
 |---------|------|-------------|
 | `world` | `cmd/minecraftctl/world.go`, `world_switch.go`, `world_chunks.go`, `world_prune.go` | list, info, create, register, upgrade, switch, chunks, prune, status, start, stop, restart, enable, disable, logs, backup |
-| `map` | `cmd/minecraftctl/map.go` | build (now, status, start, stop, enable, disable, logs), preview, manifest, index, clean, config, backup |
+| `map` | `cmd/minecraftctl/map.go`, `map_inputs.go`, `map_publish.go` | input-hash, publish-plan, build (now, status, start, stop, enable, disable, logs), preview, manifest, index, clean, config, backup |
 | `jar` | `cmd/minecraftctl/jar.go` | list, download, verify, info |
 | `status` | `cmd/minecraftctl/status.go` | Server status like the web UI: running world, version, active players, EC2 public IP |
 | `rcon` | `cmd/minecraftctl/rcon.go` | status, send, exec |
@@ -41,13 +41,20 @@ The CLI includes systemd service management commands for controlling Minecraft s
 **World service commands:**
 - `world status|start|stop|restart|enable|disable <world>` - Control `minecraft@<world>.service`
 - `world switch <world>` - Stop the running world and start another (`pkg/worlds/switch.go`); distinct exit codes per outcome. `start`/`restart` refuse while another world runs
-- `world create <world> --version <v> [--dry-run]` - Create a world dir; `worlds.PlanCreateWorld` lists the steps (dirs, symlink, files, chown, timers: `worlds.WorldTimers`; periodic map-build enable-only, daily map-build + backups enable --now) and `--dry-run` prints them without running them
+- `world create <world> --version <v> [--dry-run]` - Create a world dir; `worlds.PlanCreateWorld` lists the steps (dirs, symlink, files, chown, timers from `worlds.WorldTimers`) and `--dry-run` prints them without running them
 - `world chunks <world> [--dimension overworld|nether|end] [--json]` - Read-only: scan region files and bucket chunks by InhabitedTime (count, %, size), plus region count and unreadable chunks (`pkg/chunks`)
 - `world prune <world> [--max-inhabited 5m] [--dimension overworld|nether|end|all] [--keep-radius 256] [--keep x1,z1,x2,z2] [--apply] [--skip-backup] [--json]` - Delete chunks with InhabitedTime under the threshold. Dry run unless `--apply`; protects chunks near spawn (`level.dat`) and in `--keep` boxes; unreadable chunks kept. `--apply` requires `minecraft@<world>` ActiveState exactly `inactive`/`failed` (`systemd.ActiveState`, fails closed; if `systemctl` isn't installed at all it proceeds on the lock alone with a stderr note), then holds the save's `session.lock` (`worlds.AcquireSessionLock`: fcntl F_SETLK like Java's FileChannel.tryLock, not flock; never written; nothing else in the process may open that file while held) through planning, backup and rewrite, runs a restic backup first, then `chunks.ApplyPlan` rewrites region/entities/poi files (planning in `pkg/chunks/prune.go` is pure; rewriting in `rewrite.go`)
 - `world logs <world>` - View logs via journalctl (`-f` to follow, `-n` for lines)
 - `world backup status|start|stop|enable|disable|logs <world>` - Control `minecraft-world-backup@<world>`
 
+`world create`, `world register` and `doctor` use `worlds.WorldTimers`. With
+`MC_MAP_BUILD_MODE` set in `/etc/minecraft-maps.env`, only the world backup
+timer applies. Legacy hosts also enable the periodic map timer with the world
+and start the daily map and map backup timers immediately.
+
 **Map service commands:**
+- `map input-hash <world>` fingerprints a restored world and its map configuration for change detection.
+- `map publish-plan <output-directory> [--previous <plan>]` compares file hashes and prints a JSON upload plan without writing to S3.
 - `map config cat|show <world>` - Print the raw `map-config.yml` (`config get` prints the parsed config with defaults applied)
 - `map build now <world>` - Build maps immediately (`--dry-run`: print each map's full/ranges/skip plan and reason via `Builder.Plan`, no lock, no render). `--schedule periodic|daily` names the trigger; each map's `schedule` (`periodic` default, `daily`, `manual`) is filtered in `planMap` via `scheduleSkip`: periodic skips daily+manual, daily and unset skip manual; `--map`/`--force` override. Skipped maps' manifests are untouched
 - `map build status|start|stop|enable|disable|logs <world>` - Control `minecraft-map-build@<world>` (status/stop/logs/enable/disable also cover `minecraft-map-build-daily@<world>`; start runs the periodic service; enable starts the daily timer, disable stops it)

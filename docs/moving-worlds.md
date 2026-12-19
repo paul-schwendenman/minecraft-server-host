@@ -90,12 +90,15 @@ Two different backups, and you want both:
 
 | Command | Covers |
 |---|---|
-| `minecraftctl backup create <world>` | only `<world>/world/` (tag `<world>`) |
+| `minecraftctl backup create <world>` | `<world>/world/` and a readable, regular `<world>/map-config.yml` if present (tag `<world>`) |
 | `minecraftctl backup create all` | all of `/srv/minecraft-server` except logs, crash reports and `caddy/` (tag `all`) |
 
-Registered worlds get a daily per-world backup. **A world's `server.properties`,
-`ops.json`, `whitelist.json` and `map-config.yml` are only in `all` snapshots**,
-which run weekly. After a move, don't wait for the timers; run both:
+Registered worlds get a daily per-world backup. Older snapshots may lack
+`map-config.yml`. Check the snapshot before restoring over an existing world,
+since a newer snapshot can overwrite its map settings.
+
+Only the weekly `all` snapshots include `server.properties`, `ops.json` and
+`whitelist.json`. Run both backups after a move.
 
 ```bash
 sudo systemctl start --no-block minecraft-world-backup@<world>.service

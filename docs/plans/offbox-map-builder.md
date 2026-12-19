@@ -128,6 +128,18 @@ poweroff path. Keep backup safeguards from the
    Roll back by disabling the new writer before restoring the previous one.
    Keep a single AMI. Revisit optional package installation only if worthwhile.
 
+### Documentation checklist for cutover
+
+Update each guide when its environment switches writers. Keep the timer
+instructions available for hosts still using the legacy configuration.
+
+- [ ] [Map configuration](../map-build-config.rst) — distinguish map schedules from the trigger used in each mode.
+- [ ] [Moving worlds](../moving-worlds.md) — explain how to request and verify the first render and upload after a move.
+- [ ] [Production debugging](../../.claude/skills/prod-debug/SKILL.md) — point operators to the active publisher's logs and retry procedure.
+- [ ] [TODO](../todo.md) — reassess `map build now --upload` separately from progress reporting now that shutdown can upload.
+- [ ] [Project overview](../../README.md) — update the architecture diagram to show the live map publisher.
+- [ ] [Infrastructure guide](../../infra/README.md) — document the deployed test and production modes and retire completed migration steps.
+
 ## First reuse experiment (2026-12-18)
 
 Ran [map-reuse.py](../../scripts/map-reuse.py) on the test t3.small with
