@@ -47,3 +47,40 @@ uNmINeD, `minecraft-map-build@`/`-daily@` services and timers, `minecraft-map-ba
 2. Builder image + Terraform module on test, triggered by hand. Compare its output with the on-box maps.
 3. Nightly schedule on test, then prod. Disable the on-box map timers but leave them in the AMI.
 4. Remove map building from the AMI.
+
+## Notes from review (2026-12-18)
+
+Added after the plan was written; nothing above was changed. Costs are estimates from list prices.
+
+**Decided**
+
+- Maps that only update after a session are fine. No live maps during play.
+- The main goal is fixing lag. The second reason is separation: the game server is a latency-sensitive job and map rendering is a CPU-heavy batch job, and one box is doing both.
+- No cost while the server sits idle for weeks or months.
+
+**Corrections to the plan above**
+
+- *Trigger*: use the EC2 "stopped" state-change event (EventBridge) instead of a nightly schedule. No session, no run. Prod ran on about 11 days between 2026-11-02 and 2026-12-18.
+- *Change check*: comparing snapshot IDs isn't exact. The daily backup timers are `Persistent=true`, so a boot can snapshot every world, played or not. Compare the world's contents instead (e.g. the restic tree hash of the world's directory; untested).
+
+**Reusing the last build**
+
+- Uploads cost more than rendering. A 30 min render on 4 vCPU / 8 GB Fargate is about $0.03 on Spot. Re-uploading all of `default` (~44k files) is about $0.22, and every world (~156k files) about $0.78.
+- Preferred: one tar per world in S3 holding the last output. About $0.01/month for `default`, a single upload, and it keeps mtimes. `aws s3 sync` down also works, but means many small downloads and sets mtimes to the upload time.
+- Not EBS: 10 GB is about $0.80/month idle, and Fargate can't attach an existing volume.
+- uNmINeD keeps per-tile hashes in `tiles/*/metadata/*.csv`, which are already in the maps bucket. Reuse looks promising, but is unconfirmed on a restored world.
+
+**Smaller alternative: build at shutdown**
+
+When autoshutdown finds the server idle, build and upload the maps, then power off, and turn off the 15-minute timer. This separates the two jobs in time, not by machine.
+
+- For: no new infrastructure, the world and old tiles are already on the volume, and it costs a few cents per session.
+- Against: the AMI keeps uNmINeD and the map units, someone joining mid-build can still see lag, and a stop from the web UI skips the build until the next idle shutdown.
+
+**To settle before building off-box**
+
+1. Reuse test: restore two snapshots from different sessions, build the first, then build the second on top. Count changed tiles and compare with a clean render. Record restore time and world size.
+2. Overlapping runs: allow one builder at a time, and have it check for a newer snapshot before it exits.
+3. Failed backups: the stop-time backup gives up after 1 minute if the repo is locked, so that session's map waits for the next backup.
+4. Safe uploads: the sync uses `--delete`, so a failed restore or build must never reach it.
+5. Secrets and network: move the restic password to SSM, and use a public subnet (a NAT gateway is about $32/month even when idle).
