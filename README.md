@@ -4,7 +4,7 @@
 
 Host Minecraft Java Edition in your own AWS account. Your group can pick a world and start the server from a browser, then join from Minecraft. After everyone logs off, the server shuts itself down to save on EC2 compute.
 
-![The sample world with the server off, a Play button, and map previews for the Overworld, Nether, and End](docs/worlds.png)
+![Server controls showing a running sample world, two players online, and Stop and Refresh buttons](docs/controls.png)
 
 ```mermaid
 flowchart LR
@@ -16,11 +16,19 @@ flowchart LR
 
 [Explore the architecture](#architecture) · [Set up a host](#set-up-a-host) · [Run the web app locally](#run-the-web-app-locally)
 
+## Choose a world
+
+**Keep several worlds on one host.** Switch between a long-running survival world and a fresh start. Each world can have its own Minecraft version and [map settings](docs/map-build-config.rst).
+
+![The sample world with the server off, a Play button, and map previews for the Overworld, Nether, and End](docs/worlds.png)
+
 ## Between game nights
 
 **Plan the next build.** Open the last published map in a browser while the game server is off. Scout a route, find a building site, or revisit an old world. The maps are snapshots, so new builds appear after the next map export.
 
-**Keep several worlds on one host.** Switch between a long-running survival world and a fresh start. Each world can have its own Minecraft version and [map settings](docs/map-build-config.rst).
+![Overworld map viewer showing a village by the water](docs/map-viewer.png)
+
+*The viewer here uses a static sample. A deployed server loads the interactive uNmINeD export.*
 
 **Spend less time running an empty server.** A timer checks every five minutes. With a world running, two consecutive empty checks normally stop the instance about five to ten minutes after the last player leaves. Storage and other AWS charges can continue while EC2 is stopped.
 
@@ -67,7 +75,7 @@ pnpm build:ui
 pnpm dev:worlds
 ```
 
-Open [the sample world](http://localhost:5173/worlds/default) to explore the maps shown above. The development server simulates the API, so you can try the controls without starting an EC2 instance.
+Open [the sample world](http://localhost:5173/worlds/default) to explore the dimension previews. The development server simulates the API, so you can try the controls without starting an EC2 instance.
 
 To build the three Lambda packages locally, run `make lambdas` from the repository root with `uv` installed.
 
