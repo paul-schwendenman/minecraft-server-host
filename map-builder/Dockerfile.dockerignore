@@ -1,0 +1,7 @@
+**
+!minecraftctl/go.mod
+!minecraftctl/go.sum
+!minecraftctl/cmd/**
+!minecraftctl/internal/**
+!minecraftctl/pkg/**
+!map-builder/run.py

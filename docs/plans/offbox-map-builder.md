@@ -111,8 +111,9 @@ Keep the existing S3 layout for the worlds Lambda and CloudFront.
 ### AWS resources
 
 Create the builder module only for `offbox`. Start with 4 vCPU and 8 GB RAM,
-size scratch space from measurements, and adapt `packer/docker.pkr.hcl` for
-the task. Include ECR and image CI, ECS task and cluster, EventBridge, logs,
+size scratch space from measurements, and use the dedicated
+[builder image](../../map-builder/README.md). It compiles the checked-out
+CLI and shares the AMI renderer pin without installing game server services. Include ECR and image CI, ECS task and cluster, EventBridge, logs,
 failure reporting and scoped IAM. Store the restic password in SSM SecureString.
 Use a public subnet with a public task IP and no inbound access to avoid an
 idle NAT gateway. Storage still incurs charges between sessions.
@@ -216,3 +217,14 @@ Use clean output for changed maps in the first deployment. A forced render
 matched here but could leave obsolete files in a populated directory.
 Test ordinary edits and entire region deletions before reconsidering
 incremental rendering. Still measure isolated uploads and larger worlds.
+
+## Container smoke test
+
+The manual builder accepts one world and a pinned snapshot ID. It renders
+all eligible maps into fresh scratch and can export locally or publish under
+a separate test prefix. The local offline test on ARM used native ARM builds
+of restic and minecraftctl alongside the AMD64 renderer because QEMU crashed
+the image's Go binaries. The [smoke workflow](../../.github/workflows/map-builder.yml)
+exercises the unmodified AMD64 image on a native runner. Verify that run
+before deployment. Still pending are a real isolated S3 publish, IAM and
+task provisioning, and the event-driven coordination described above.
