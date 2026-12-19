@@ -12,7 +12,8 @@ import (
 // value, leaving every other line (comments, blank lines, order) as it was.
 // A value that was quoted keeps the same quote character, and an
 // `export KEY=` prefix is kept. The file is replaced atomically (a temp file
-// in the same directory, then rename) and keeps its mode and owner. It's an
+// in the same directory, then rename) and keeps its mode and owner. If path
+// is a symlink, the file it points to is replaced and the link stays. It's an
 // error if no line sets key: SetKey never appends one.
 //
 // value is written as is, so it must not contain a newline or the quote
@@ -20,6 +21,13 @@ import (
 func SetKey(path, key, value string) error {
 	if strings.ContainsAny(value, "\r\n") {
 		return fmt.Errorf("value for %s contains a newline", key)
+	}
+	// Renaming over a symlink would leave its target unchanged, and
+	// /etc/minecraft.env links to the copy on the data volume, which is the
+	// one that outlives the instance
+	path, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return fmt.Errorf("failed to resolve env file path: %w", err)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -91,6 +99,7 @@ func Backup(path, bakPath string) error {
 
 // writeAtomic writes data to a temp file next to path and renames it over
 // path. With like, the file gets like's mode and owner, otherwise mode 0600.
+// A symlink at path is itself replaced, not followed.
 func writeAtomic(path string, data []byte, like os.FileInfo) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
 	if err != nil {

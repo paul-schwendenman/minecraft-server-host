@@ -109,3 +109,55 @@ func TestBackup(t *testing.T) {
 		t.Errorf("backup mode = %v, want 0600", info.Mode().Perm())
 	}
 }
+
+// /etc/minecraft.env is a symlink to the copy on the data volume: the copy has
+// to change and the link has to stay
+func TestSetKeyFollowsSymlink(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "minecraft.env")
+	if err := os.WriteFile(target, []byte("A=b\nRESTIC_PASSWORD=old\n"), 0640); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "minecraft.env")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := SetKey(link, "RESTIC_PASSWORD", "new"); err != nil {
+		t.Fatalf("SetKey() = %v", err)
+	}
+
+	if got, err := os.Readlink(link); err != nil || got != target {
+		t.Errorf("Readlink = %q, %v, want %q", got, err, target)
+	}
+	if got, _ := os.ReadFile(target); string(got) != "A=b\nRESTIC_PASSWORD=new\n" {
+		t.Errorf("target = %q", got)
+	}
+	if info, err := os.Stat(target); err != nil || info.Mode().Perm() != 0640 {
+		t.Errorf("target mode = %v, %v, want 0640", info.Mode(), err)
+	}
+}
+
+// A backup path that links back to the env file must still end up as an
+// independent copy
+func TestBackupReplacesSymlink(t *testing.T) {
+	dir := t.TempDir()
+	path, bak := filepath.Join(dir, "env"), filepath.Join(dir, "env.bak")
+	if err := os.WriteFile(path, []byte("RESTIC_PASSWORD=old\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(path, bak); err != nil {
+		t.Fatal(err)
+	}
+	if err := Backup(path, bak); err != nil {
+		t.Fatalf("Backup() = %v", err)
+	}
+	if err := SetKey(path, "RESTIC_PASSWORD", "new"); err != nil {
+		t.Fatalf("SetKey() = %v", err)
+	}
+	if info, err := os.Lstat(bak); err != nil || !info.Mode().IsRegular() {
+		t.Errorf("backup is not a regular file: %v, %v", info, err)
+	}
+	if got, _ := os.ReadFile(bak); string(got) != "RESTIC_PASSWORD=old\n" {
+		t.Errorf("backup = %q, want the old password", got)
+	}
+}

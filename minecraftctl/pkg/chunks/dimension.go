@@ -1,6 +1,9 @@
 package chunks
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -59,6 +62,29 @@ func DimensionDir(worldDir, dimension string) (path string, ok bool) {
 func RegionDir(worldDir, dimension string) (path string, ok bool) {
 	root, ok := DimensionDir(worldDir, dimension)
 	return filepath.Join(root, "region"), ok
+}
+
+// CheckRegionDir returns nil if the dimension has a region directory, an error
+// matching fs.ErrNotExist if it has none, and any other error if that couldn't
+// be determined (permissions, I/O), which RegionDir reports as not found.
+func CheckRegionDir(worldDir, dimension string) error {
+	var paths []string
+	if name, known := dimensionNames[dimension]; known {
+		paths = append(paths, filepath.Join(worldDir, "dimensions", "minecraft", name, "region"))
+	}
+	paths = append(paths, filepath.Join(legacyDimensionDir(worldDir, dimension), "region"))
+	for _, p := range paths {
+		info, err := os.Stat(p)
+		switch {
+		case err == nil && info.IsDir():
+			return nil
+		case err == nil:
+			return fmt.Errorf("%s is not a directory", p)
+		case !errors.Is(err, fs.ErrNotExist):
+			return fmt.Errorf("can't read dimension %s: %w", dimension, err)
+		}
+	}
+	return fmt.Errorf("dimension %s has no region data: %w", dimension, fs.ErrNotExist)
 }
 
 func isDir(p string) bool {
