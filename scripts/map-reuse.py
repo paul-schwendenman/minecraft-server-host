@@ -51,6 +51,60 @@ def compare(old, new):
     return differences
 
 
+def hide_chunks(worlds, x, z):
+    """Hide a patch in a restored Anvil region, preserving its payload for replay."""
+    root = worlds / "default/world"
+    regions = list((root / "dimensions/minecraft/overworld/region").glob("r.*.mca"))
+    if not regions:
+        regions = list((root / "region").glob("r.*.mca"))
+    name = f"r.{x // 512}.{z // 512}.mca"
+    path = next((p for p in regions if p.name == name), None)
+    if path is None:
+        raise ValueError(f"Missing region {name}")
+    with path.open("r+b") as region:
+        header = region.read(8192)
+        if len(header) != 8192:
+            raise ValueError("Incomplete Anvil header")
+        slots = [i for i in range(1024) if any(header[i * 4:i * 4 + 4])]
+        if len(slots) < 2:
+            raise ValueError("Need multiple generated chunks")
+        center = (z // 16 % 32) * 32 + x // 16 % 32
+        patch = [i for i in slots if abs(i % 32 - center % 32) <= 3
+                 and abs(i // 32 - center // 32) <= 3][:len(slots) - 1]
+        if not patch:
+            raise ValueError("No chunks in requested patch")
+        for i in patch:
+            for offset in (0, 4096):
+                region.seek(offset + i * 4)
+                region.write(bytes(4))
+    print("Hidden chunks", len(patch), path.name)
+    return path, header
+
+
+def inspect_differences(left, right, differences):
+    reordered = 0
+    samples = 0
+    for path in sorted(differences):
+        a, b = left / path, right / path
+        if tile(path):
+            continue
+        if path.suffix != ".csv":
+            print("Other difference", path)
+        elif not a.exists() or not b.exists():
+            print("Missing CSV", path)
+        else:
+            x, y = a.read_bytes().splitlines(), b.read_bytes().splitlines()
+            if sorted(x) == sorted(y):
+                reordered += 1
+            elif samples < 2:
+                samples += 1
+                print("CSV", path, len(x), len(y))
+                print("cached only", sorted(set(x) - set(y))[:2])
+                print("clean only", sorted(set(y) - set(x))[:2])
+    print("CSV differences with identical sorted rows", reordered)
+    return reordered
+
+
 def benchmark(args, scratch):
     snapshots = json.loads(subprocess.check_output(
         ["restic", "snapshots", "--json", "--tag", "default"]))
@@ -76,7 +130,9 @@ def benchmark(args, scratch):
     def render(worlds, output):
         output.mkdir(exist_ok=True)
         flags = ["--worlds-dir", worlds, "--maps-dir", output]
-        run("minecraftctl", "map", "build", "now", "default", "--no-lock", *flags)
+        force = args.force_cache and output.name in ("cached", "replay")
+        build_flags = [*flags, "--force"] if force else flags
+        run("minecraftctl", "map", "build", "now", "default", "--no-lock", *build_flags)
         run("minecraftctl", "map", "manifest", "default", "--update-index", *flags)
         run("du", "-sh", scratch)
         return inventory(output)
@@ -98,14 +154,37 @@ def benchmark(args, scratch):
         data["last_rendered_epoch"] = int(cutoff)
         path.write_text(json.dumps(data))
     worlds = restore(second)
+    if args.terrain:
+        region, header = hide_chunks(worlds, *args.terrain)
     reused = render(worlds, cached)
     print("A to cached B (estimated upload)")
     compare(before, reused)
     fresh = render(worlds, clean)
     print("Cached B to clean B")
     differences = compare(reused, fresh)
-    if any(tile(p) or p.name == "unmined.map.properties.js" or p.suffix == ".csv"
-           for p in differences):
+    reordered = inspect_differences(cached, clean, differences)
+    failed = any(tile(p) or p.name == "unmined.map.properties.js" for p in differences)
+    failed |= reordered != sum(p.suffix == ".csv" for p in differences)
+    if args.terrain:
+        if not any(tile(p) for p in compare(before, fresh)):
+            raise ValueError("No visible terrain change")
+        with region.open("r+b") as stream:
+            stream.write(header)
+        replay = scratch / "replay"
+        replay.mkdir()
+        run("tar", "--format=posix", "-cf", archive, "-C", cached, ".")
+        run("tar", "-xf", archive, "-C", replay)
+        if inventory(replay) != reused:
+            raise ValueError("Refreshed cache changed during archive round trip")
+        result = render(worlds, replay)
+        baseline = scratch / "baseline"
+        reference = render(worlds, baseline)
+        print("Restored terrain from refreshed cache vs clean")
+        delta = compare(result, reference)
+        ordered = inspect_differences(replay, baseline, delta)
+        failed |= any(tile(p) or p.name == "unmined.map.properties.js" for p in delta)
+        failed |= ordered != sum(p.suffix == ".csv" for p in delta)
+    if failed:
         raise SystemExit("Render differences require review")
 
 
@@ -115,6 +194,10 @@ if __name__ == "__main__":
     parser.add_argument("second")
     parser.add_argument("config", type=Path)
     parser.add_argument("--scratch", type=Path, required=True)
+    parser.add_argument("--terrain", nargs=2, type=int, metavar=("X", "Z"),
+                        help="hide then restore chunks in scratch and test both cache generations")
+    parser.add_argument("--force-cache", action="store_true",
+                        help="force rendering over both unpacked caches")
     options = parser.parse_args()
     with tempfile.TemporaryDirectory(dir=options.scratch.resolve()) as temp:
         benchmark(options, Path(temp))

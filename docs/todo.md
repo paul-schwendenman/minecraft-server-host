@@ -48,7 +48,7 @@ Outstanding work, roughly in priority order. Details live in the linked plans.
 
 ## Big ideas
 
-- [ ] **Off-box map builder** ([plan](plans/offbox-map-builder.md)). Use one AMI with Terraform modes `offbox`, `shutdown` and `disabled`. Run Fargate Spot after EC2 stops on AWS, or render locally after Minecraft stops during idle shutdown. Enable Caddy only for local serving. First test matched all tiles. Investigate metadata differences and repeat with visible terrain changes before enabling reuse.
+- [ ] **Off-box map builder** ([plan](plans/offbox-map-builder.md)). Use one AMI with Terraform modes `offbox`, `shutdown` and `disabled`. Run Fargate Spot after EC2 stops on AWS, or render locally after Minecraft stops during idle shutdown. Enable Caddy only for local serving. Terrain replay found five incremental tile mismatches. Start with clean renders of changed maps and content-based uploads.
 
 - [ ] **`minecraftctl serve` API**: an API served from the game server itself. So far this is only one line in [minecraftctl-plan.md](plans/minecraftctl-plan.md) (Phase 10). It needs a design doc first: what it exposes, how it authenticates, and how it relates to the control lambda.
 - [ ] **Self-bootstrapping `minecraftctl setup`** ([plan](plans/minecraftctl-setup-plan.md)): download the prebuilt CLI onto a fresh Linux box, run one command, and get a working server with autoshutdown (and optionally backups). Single machine only, no web UI or lambdas. Embed the unit files and scripts in the binary and have Packer call `setup`, so there's one install path. Autoshutdown's idle action becomes `poweroff` (EC2) or `stop` (home box/VPS). Wake-on-join comes later.

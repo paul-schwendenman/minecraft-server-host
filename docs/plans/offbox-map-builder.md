@@ -1,6 +1,6 @@
 # Off-box map builder and local map builds
 
-Status **agreed design, implementation pending** (2026-12-18).
+Status **experiments underway, deployment pending** (2026-12-18).
 
 Keep rendering out of play sessions. The [December lag investigation](map-build-lag.md)
 found back-to-back map builds competing with Minecraft on a t3.medium. Ship the
@@ -63,7 +63,7 @@ files with its own web server.
    IDs, test a cheap comparison of render inputs, including map config.
    A restic tree hash may also change for unrelated player data. Fall back
    to restoring and using the CLI's per-map checks when uncertain.
-4. Restore into scratch, load the previous output if available, and build
+4. Restore into scratch, start changed maps in empty directories, and build
    all due maps across schedules. Validate output before publishing. Update
    the aggregate index using manifests for untouched worlds too. Publish
    changed files, then manifests and index, and record success only after
@@ -84,6 +84,11 @@ files with its own web server.
   Retry around exclusive prune locks. Keep backup data read-only.
 
 ### Cache and publishing
+
+The terrain replay below rules out incremental tile reuse for the first
+rollout. Skip unchanged maps, render changed maps cleanly, and compare
+content against a published file inventory to minimize uploads. Defer the
+following cache design until incremental output passes that regression.
 
 Keep one replaceable tar archive per world in a private S3 prefix outside
 the published maps. Preserve mtimes, manifests, uNmINeD tile metadata CSVs
@@ -181,7 +186,33 @@ changed tiles are invalidated correctly. Of the files with unchanged bytes,
 4,145 acquired new mtimes. Compare content for publishing. The file delta
 excludes archive transfers. No S3 upload duration or cost was measured.
 
-Next, capture representative CSV differences and identify the five other
-files, then repeat with visibly changed regions and test a subsequent render
-from the refreshed cache. Measure uploads against an isolated destination
-and size the builder using a representative larger world before rollout.
+## Terrain replay (2026-12-18)
+
+Repeat from the repository root with the same prerequisites, then run again
+with `--force-cache`. The fixture uses a single overworld with a spawn range.
+
+```sh
+python3 scripts/map-reuse.py 430cb20b 400f61d7 scripts/map-reuse.yml --scratch /var/tmp --terrain 560 160
+```
+
+The benchmark clears location and timestamp entries for 49 chunks in the
+scratch copy of B's Anvil header. It restores the header after comparing B,
+unpacks the refreshed tar and compares again with another clean render.
+This simulates removal and return of terrain, not ordinary block edits.
+
+| Test instance run | Changed tiles vs A | Tile mismatches vs clean B | Mismatches after restoring chunks |
+| --- | ---: | ---: | ---: |
+| Incremental `2a2c392c-77c5-4080-90f7-5aa9968aad83` | 5 | 5 | 0 |
+| Forced `5d56e88c-bdf1-4560-8926-bb3ca6def38e` | 9 | 0 | 0 |
+
+Both runs returned nonzero. Eight CSVs differed in each comparison even
+after sorting rows. Sampled rows had matching tile coordinates but different
+hash fields, including on forced renders with identical tile bytes. The
+underlying cause remains unknown. Map properties matched. The remaining
+differences in this smaller fixture were the map, world and aggregate JSON
+manifests. The original run's five other files were not retained.
+
+Use clean output for changed maps in the first deployment. A forced render
+matched here but could leave obsolete files in a populated directory.
+Test ordinary edits and entire region deletions before reconsidering
+incremental rendering. Still measure isolated uploads and larger worlds.
