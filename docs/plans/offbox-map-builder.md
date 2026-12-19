@@ -1,6 +1,6 @@
 # Off-box map builder and local map builds
 
-Status **experiments underway, deployment pending** (2026-12-18).
+Status **manual Fargate Spot test deployed, automatic triggers pending** (2026-12-19).
 
 Keep rendering out of play sessions. The [December lag investigation](map-build-lag.md)
 found back-to-back map builds competing with Minecraft on a t3.medium. Ship the
@@ -225,6 +225,36 @@ all eligible maps into fresh scratch and can export locally or publish under
 a separate test prefix. The local offline test on ARM used native ARM builds
 of restic and minecraftctl alongside the AMD64 renderer because QEMU crashed
 the image's Go binaries. The [smoke workflow](../../.github/workflows/map-builder.yml)
-exercises the unmodified AMD64 image on a native runner. Verify that run
-before deployment. Still pending are a real isolated S3 publish, IAM and
-task provisioning, and the event-driven coordination described above.
+exercises the unmodified AMD64 image on a native runner. The following test also ran the actual AMD64 image on Fargate.
+
+## Manual Fargate test (2026-12-19)
+
+The [test module](../../infra/test/map_builder.tf) provisions an on-demand
+4 vCPU / 8 GiB Fargate Spot task in us-east-2. The task role can write only
+restic locks and the isolated `map-builder-test/` prefix. No ECS service
+or EventBridge trigger is active. The existing game server still owns live
+publication. Use the [test helper](../../map-builder/README.md#manual-fargate-test)
+to reproduce and verify a run.
+
+The retained per-world snapshots lacked map config, so the builder selected
+`default/world` and `default/map-config.yml` from test snapshot `ef455941`
+tagged `all`. Restic restored 16.558 MiB from an 11.681 GiB backup. The
+first task failed in uNmINeD's JPEG encoder before any uploads. Retrying with
+`--webp` in scratch succeeded. Resolve JPEG compatibility or migrate affected
+configs before automatic rollout.
+
+The first WebP task (`5dfc585bf0e84375a4c5b52a2ea2cba0`) ran for 250 s
+from ECS start to stop. The world inventory contained 24,692 files totaling
+31,642,431 bytes. The overworld, caves and caves-deep maps each had 8,192
+tiles. The S3 listing matched the inventory. Both indexes, per-map manifests,
+previews and one sample tile hash per map passed verification. The inventory
+excludes root indexes and state writes.
+
+A second clean build of the same snapshot and image
+(`043b6cd2d99e48a3992114b7294b16b2`) took 178 s. The published world
+inventory again matched S3 with no extra objects. The content comparison
+selected 58 files (1,570,187 bytes), comprising 54 CSVs and four JSON
+files. None of the 24,576 tiles required upload. CSV differences therefore
+occur even across clean runs. This test exercised upload selection only.
+The task still did a full render, so skip unchanged inputs before launching
+or rendering in the automated workflow.

@@ -50,7 +50,10 @@ with `--previous /results/first/plan.json`. Omit both `--export` and
 Use a snapshot tagged with the world, containing both
 `/srv/minecraft-server/<world>/world` and its sibling `map-config.yml`.
 The snapshot prefix must be unique. Older backups missing configuration
-fail closed. This first version handles periodic and daily maps with simple
+fail closed. For a full server backup use `--all-snapshot` with an ID
+tagged `all`. Both modes restore only the requested world data and its
+config. Use `--webp` to override legacy JPEG settings in scratch. The
+resulting inventory records the override. This first version handles periodic and daily maps with simple
 names matching their output directories. It rejects configurations with
 manual maps or custom output paths to avoid overwriting their listings.
 
@@ -73,3 +76,51 @@ Use a private test destination. Keep **one writer per namespace**.
 Production publication, scheduling, snapshot selection and duplicate-run
 suppression belong to the deployment phase. This image has no live-prefix
 switch.
+
+## Manual Fargate test
+
+The [test stack](../infra/test/map_builder.tf) provisions a private immutable
+ECR repository, an ECS task definition, a Spot-capable cluster, a public
+subnet attachment with outbound HTTPS only, and 14-day CloudWatch logs.
+The execution role injects the existing test restic password from an SSM
+SecureString. The task can read test backups and change repository locks.
+It can list the maps bucket but can only read and write objects under
+`map-builder-test/`. No service, scheduled tasks or game server changes.
+
+Use the checkout holding the existing test Terraform state and variables.
+Never initialize a second state for that environment. After reviewing and
+applying the test stack and pushing the matching image, run from the repo root.
+
+```sh
+export AWS_PROFILE=minecraft AWS_DEFAULT_REGION=us-east-2
+terraform -chdir=infra/test output -json map_builder |
+  map-builder/run-test.sh default ef455941 webp-replay --all-snapshot --webp
+```
+
+If a targeted apply omitted the root output, obtain the same module value
+with `echo 'jsonencode(module.map_builder.manual)' | terraform -chdir=infra/test console | jq -r .`.
+Use the same Terraform output to check every expected object key, match
+the aggregate entry against the world manifest, and compare the hashes
+of each map manifest, preview and a sampled tile.
+
+```sh
+terraform -chdir=infra/test output -json map_builder |
+  python3 -B map-builder/verify-test.py default webp-replay
+```
+
+Choose a retained snapshot ID. Reusing a run name compares with the last
+successful publication in that namespace. The helper waits for STOPPED and
+prints the exit code and recent logs. Interrupting it does not cancel ECS.
+
+For an image update, choose a new immutable tag. Build and push the image
+before updating `image_tag` and applying the task revision. Use a private
+registry because the image contains the mirrored renderer.
+
+```sh
+image=$(terraform -chdir=infra/test output -json map_builder | jq -r .image)
+image="${image%:*}:$NEW_TAG"
+aws ecr get-login-password | docker login --username AWS --password-stdin "${image%%/*}"
+map-builder/build.sh "$image"
+docker push "$image"
+docker logout "${image%%/*}"
+```

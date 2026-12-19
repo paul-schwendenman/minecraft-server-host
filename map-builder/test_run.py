@@ -71,6 +71,14 @@ class BuilderTest(unittest.TestCase):
             run.select_snapshot("default", "ab")
         self.assertEqual(run.select_snapshot("default", "abc"), {"id": "abc"})
 
+    def test_restore_selects_only_requested_world_and_config(self):
+        cmd = run.restore_command({"id": "abc"}, "default", "/restore")
+        self.assertEqual(cmd[3:], [
+            "restore", "abc", "--target", "/restore",
+            "--include", "/srv/minecraft-server/default/world",
+            "--include", "/srv/minecraft-server/default/map-config.yml",
+        ])
+
     def test_invalid_names(self):
         for name in ("", "..", "../other", "bad/path", "*"):
             with self.assertRaises(ValueError):

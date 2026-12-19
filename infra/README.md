@@ -45,6 +45,7 @@ Terraform configuration for the Minecraft server infrastructure on AWS.
 | `networking/` | VPC, subnets, internet gateway, route tables |
 | `s3_buckets/` | Four buckets: webapp, webapp-maps, maps, backups |
 | `ec2_role/` | IAM role for EC2 (S3 + Route53 access) |
+| `map_builder/` | [Manual Fargate Spot map builder](../map-builder/README.md#manual-fargate-test) in test only |
 | `mc_stack/` | EC2 instance, security groups, EBS volumes |
 | `api_lambda/` | Lambda functions + API Gateway + Route53 DNS |
 | `web_ui/` | CloudFront distribution + S3 bucket policies |

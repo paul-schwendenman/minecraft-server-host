@@ -28,17 +28,28 @@ def select_snapshot(world, prefix):
     return matches[0]
 
 
-def render(work, world, snapshot):
+def restore_command(snapshot, world, target):
+    source = f"/srv/minecraft-server/{component(world)}"
+    return restic("restore", snapshot["id"], "--target", target,
+                  "--include", f"{source}/world", "--include", f"{source}/map-config.yml")
+
+
+def render(work, world, snapshot, webp=False):
     import yaml
 
     target = work / "restore"
-    subprocess.run(restic("restore", snapshot["id"], "--target", target), check=True)
+    subprocess.run(restore_command(snapshot, world, target), check=True)
     worlds = target / "srv/minecraft-server"
     source = worlds / world
     config = source / "map-config.yml"
     if not config.is_file() or config.is_symlink():
         raise ValueError("Snapshot lacks a regular map-config.yml")
-    definitions = yaml.safe_load(config.read_text())["maps"]
+    settings = yaml.safe_load(config.read_text())
+    if webp:
+        print("Overriding restored image format to webp in scratch")
+        settings.setdefault("defaults", {})["imageformat"] = "webp"
+        config.write_text(yaml.safe_dump(settings, sort_keys=False))
+    definitions = settings["maps"]
     names = set()
     for entry in definitions:
         name = component(entry["name"])
@@ -141,6 +152,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("world", type=component)
     parser.add_argument("snapshot", help="unique restic ID or prefix")
+    parser.add_argument("--all-snapshot", action="store_true",
+                        help="select a snapshot tagged all and restore only this world's inputs")
+    parser.add_argument("--webp", action="store_true",
+                        help="override imageformat in the scratch copy for legacy JPEG snapshots")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--export", type=Path, help="save local output in a new directory")
     mode.add_argument("--publish", metavar="BUCKET", help="publish to an isolated S3 test prefix")
@@ -149,11 +164,11 @@ def main():
     args = parser.parse_args()
     if bool(args.publish) != bool(args.run) or (args.publish and args.previous):
         parser.error("--publish requires --run and uses its own previous plan")
-    snapshot = select_snapshot(args.world, args.snapshot)
+    snapshot = select_snapshot("all" if args.all_snapshot else args.world, args.snapshot)
     print("Rendering", args.world, snapshot["id"], snapshot["time"])
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        output = render(work, args.world, snapshot)
+        output = render(work, args.world, snapshot, args.webp)
         previous = args.previous
         siblings = []
         if args.publish:
@@ -170,6 +185,8 @@ def main():
         build_index(output, siblings)
         plan = plan_upload(output, previous)
         plan["snapshot"] = snapshot["id"]
+        if args.webp:
+            plan["imageformat_override"] = "webp"
         print(len(plan["upload"]), "uploads,", plan["upload_bytes"], "bytes")
         if args.export:
             args.export.mkdir()
