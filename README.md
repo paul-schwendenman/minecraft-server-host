@@ -4,6 +4,8 @@
 
 Host Minecraft Java Edition in your own AWS account. Your group can pick a world and start the server from a browser, then join from Minecraft. After everyone logs off, the server shuts itself down to save on EC2 compute.
 
+![The sample world with the server off, a Play button, and map previews for the Overworld, Nether, and End](docs/worlds.png)
+
 ```mermaid
 flowchart LR
     A["Pick a world"] --> B["Start in browser"]
@@ -60,10 +62,14 @@ With Node.js and pnpm installed, start the Worlds development server from the re
 ```sh
 cd minecraft-ui
 pnpm install --frozen-lockfile
+pnpm build:data
+pnpm build:ui
 pnpm dev:worlds
 ```
 
-This starts the frontend only. Server controls need a working API. To build the three Lambda packages locally, run `make lambdas` from the repository root with `uv` installed.
+Open [the sample world](http://localhost:5173/worlds/default) to explore the maps shown above. The development server simulates the API, so you can try the controls without starting an EC2 instance.
+
+To build the three Lambda packages locally, run `make lambdas` from the repository root with `uv` installed.
 
 ## Operations
 
