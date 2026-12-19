@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 from urllib.request import urlopen
 
 PREFIX = "map-builder-test/automatic"
@@ -14,20 +15,23 @@ LOCK = PREFIX + "/owner.json"
 
 def latest(rows, world):
     required = f"/srv/minecraft-server/{world}/world"
-    candidates = [row for row in rows if world in row.get("tags", [])
-                  and required in row["paths"]]
+    candidates = [row for row in rows if world in (row.get("tags") or [])
+                  and required in (row.get("paths") or [])]
     if not candidates:
         raise ValueError(f"No per-world backup for {world}")
     return max(candidates, key=lambda row: (datetime.fromisoformat(
         row["time"].replace("Z", "+00:00")), row["id"]))
 
 
+def recipe(args):
+    return {"image": args.image, "webp": args.webp, "legacy": args.legacy}
+
+
 def update(run, s3, args, world, snapshot):
     key = f"{PREFIX}/state/{world}.json"
     previous = run.get_object(s3, args.bucket, key)
     state = json.loads(previous) if previous else {}
-    recipe = {"image": args.image, "webp": args.webp, "legacy": args.legacy}
-    comparable = bool(state.get("sha256")) and state.get("recipe") == recipe
+    comparable = bool(state.get("sha256")) and state.get("recipe") == recipe(args)
     if comparable and state.get("checked") == snapshot["id"]:
         print(world, "already checked", snapshot["id"])
         return
@@ -50,33 +54,71 @@ def update(run, s3, args, world, snapshot):
             baseline = work / "previous.json"
             baseline.write_bytes(previous)
         plan = run.plan_upload(output, baseline)
-        plan.update(recipe=recipe, inputs=digest, checked=snapshot["id"], snapshot=snapshot["id"])
+        plan.update(recipe=recipe(args), inputs=digest, checked=snapshot["id"], snapshot=snapshot["id"])
         print(world, snapshot["id"], len(plan["upload"]), "uploads,", plan["upload_bytes"], "bytes")
         run.publish(s3, args.bucket, PREFIX, output, plan)
 
 
-def coordinate(read, swap, stopped, owner, process):
-    """A competing task requests a rescan by conditionally updating the owner's record."""
+def process_worlds(worlds, snapshots, build):
+    """Try each snapshot once per pass, including when other worlds fail."""
+    attempted, failures = {}, {}
+    while True:
+        rows = snapshots()
+        changed = False
+        for world in worlds:
+            try:
+                snapshot = latest(rows, world)
+                if attempted.get(world) == snapshot["id"]:
+                    continue
+                attempted[world] = snapshot["id"]
+                changed = True
+                build(world, snapshot)
+                failures.pop(world, None)
+            except Exception as error:
+                failures[world] = str(error)
+        if not changed:
+            break
+    if failures:
+        raise RuntimeError("; ".join(f"{world}: {error}" for world, error in failures.items()))
+
+
+def coordinate(read, swap, stopped, owner, process, request):
+    """Only owners running the same recipe and world list can accept a rescan."""
+    claim = {"owner": owner, "pending": False, "request": request}
     while True:
         record, version = read()
         active = record.get("owner")
         if active and active != owner and not stopped(active):
-            if swap(version, {"owner": active, "pending": True}):
+            if record.get("request") != request:
+                # Includes owners from before request tracking. The workflow
+                # timeout bounds the wait if the owner stops making progress.
+                time.sleep(15)
+                continue
+            if swap(version, dict(record, pending=True)):
                 print("Requested rescan from", active)
                 return
-        elif swap(version, {"owner": owner, "pending": False}):
+        elif swap(version, claim):
             break
 
     while True:
-        process()
+        failure = None
+        try:
+            process()
+        except Exception as error:
+            # A concurrent stop may have supplied the missing snapshot.
+            # Honor an accepted rescan even if this pass failed.
+            failure = error
+            print("Automatic pass failed:", error)
         while True:
             record, version = read()
-            if record["owner"] != owner:
+            if record.get("owner") != owner:
                 raise RuntimeError("Lost publication lock")
             if record["pending"]:
-                if swap(version, {"owner": owner, "pending": False}):
+                if swap(version, claim):
                     break
             elif swap(version, {}):
+                if failure is not None:
+                    raise failure
                 return
 
 
@@ -128,16 +170,12 @@ def main(run, argv):
                 return True
         raise RuntimeError("Could not determine owner status")
 
-    def process():
-        seen = {}
-        while True:
-            rows = json.loads(subprocess.check_output(run.restic("snapshots", "--json")))
-            selected = {world: latest(rows, world) for world in args.worlds}
-            if all(seen.get(world) == s["id"] for world, s in selected.items()):
-                return
-            for world, snapshot in selected.items():
-                if seen.get(world) != snapshot["id"]:
-                    update(run, s3, args, world, snapshot)
-                    seen[world] = snapshot["id"]
+    def snapshots():
+        return json.loads(subprocess.check_output(run.restic("snapshots", "--json")))
 
-    coordinate(read, swap, stopped, task["TaskARN"], process)
+    def process():
+        process_worlds(args.worlds, snapshots,
+                       lambda world, snapshot: update(run, s3, args, world, snapshot))
+
+    request = dict(recipe(args), worlds=sorted(set(args.worlds)))
+    coordinate(read, swap, stopped, task["TaskARN"], process, request)

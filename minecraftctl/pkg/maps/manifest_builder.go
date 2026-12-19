@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -89,6 +90,19 @@ func (mb *ManifestBuilder) BuildManifests(worldName string, opts ManifestOptions
 			continue
 		}
 
+		outputSubdir := mapDef.OutputSubdir
+		if outputSubdir == "" {
+			outputSubdir = mapDef.Name
+		}
+		mapOutput := filepath.Join(worldMapsDir, outputSubdir)
+
+		// A preview or a previous manifest pass can create a directory even
+		// though a manual map has never been rendered.
+		if mapDef.Schedule == config.ScheduleManual && !opts.PreviewOnly && !hasRenderedMap(mapOutput) {
+			log.Info().Str("map", mapDef.Name).Msg("skipping unrendered manual map")
+			continue
+		}
+
 		// Generate preview if requested
 		if (opts.GeneratePreviews || opts.PreviewOnly) && !opts.PreviewOnly {
 			log.Info().Str("map", mapDef.Name).Msg("generating preview")
@@ -110,12 +124,6 @@ func (mb *ManifestBuilder) BuildManifests(worldName string, opts ManifestOptions
 		if opts.PreviewOnly {
 			continue
 		}
-
-		outputSubdir := mapDef.OutputSubdir
-		if outputSubdir == "" {
-			outputSubdir = mapDef.Name
-		}
-		mapOutput := filepath.Join(worldMapsDir, outputSubdir)
 
 		// Capture the first overworld map's preview path for world-level preview
 		if mapDef.Dimension == "overworld" && overworldPreviewPath == "" {
@@ -140,8 +148,7 @@ func (mb *ManifestBuilder) BuildManifests(worldName string, opts ManifestOptions
 			manifest.RangeHashes = prev.RangeHashes
 		}
 		if err := mb.writeManifest(manifestPath, manifest); err != nil {
-			log.Error().Err(err).Str("map", mapDef.Name).Msg("failed to write map manifest")
-			continue
+			return fmt.Errorf("write manifest for %s: %w", mapDef.Name, err)
 		}
 
 		mapList = append(mapList, map[string]string{
@@ -198,6 +205,27 @@ func (mb *ManifestBuilder) BuildManifests(worldName string, opts ManifestOptions
 
 	log.Info().Str("world", worldName).Str("path", worldManifestPath).Msg("world manifest created")
 	return nil
+}
+
+// hasRenderedMap requires a viewer and at least one tile. Manifest timestamps
+// alone cannot distinguish an old listing from a successful render.
+func hasRenderedMap(dir string) bool {
+	viewer, err := os.Stat(filepath.Join(dir, "index.html"))
+	if err != nil || !viewer.Mode().IsRegular() || viewer.Size() == 0 {
+		return false
+	}
+	found := false
+	err = filepath.WalkDir(filepath.Join(dir, "tiles"), func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.Type().IsRegular() && normalizeFormat(strings.TrimPrefix(filepath.Ext(path), ".")) != "" {
+			found = true
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return err == nil && found
 }
 
 // mapHasData reports whether a map's dimension has region data to render.
@@ -287,7 +315,7 @@ func (mb *ManifestBuilder) BuildAggregateIndex() error {
 
 	// Generate index.html
 	indexPath := filepath.Join(mb.mapsDir, "index.html")
-	if err := mb.writeHTMLIndex(indexPath); err != nil {
+	if err := mb.writeHTMLIndex(indexPath, worldManifests); err != nil {
 		return fmt.Errorf("failed to write HTML index: %w", err)
 	}
 
@@ -296,7 +324,18 @@ func (mb *ManifestBuilder) BuildAggregateIndex() error {
 }
 
 // writeHTMLIndex generates the HTML index page
-func (mb *ManifestBuilder) writeHTMLIndex(path string) error {
+func (mb *ManifestBuilder) writeHTMLIndex(path string, manifests []WorldManifest) error {
+	// Older listings omit maps. Keep directory discovery for those worlds,
+	// but never reintroduce an excluded map from a stale directory.
+	listed := make(map[string]map[string]bool)
+	for _, world := range manifests {
+		if world.Maps != nil {
+			listed[world.World] = make(map[string]bool)
+			for _, m := range world.Maps {
+				listed[world.World][m["name"]] = true
+			}
+		}
+	}
 	var html strings.Builder
 
 	html.WriteString("<!DOCTYPE html><html><head><title>Minecraft Maps</title>\n")
@@ -332,9 +371,17 @@ func (mb *ManifestBuilder) writeHTMLIndex(path string) error {
 		// Sort map directories
 		mapDirs := make([]string, 0)
 		for _, mapEntry := range mapEntries {
-			if mapEntry.IsDir() {
-				mapDirs = append(mapDirs, mapEntry.Name())
+			if !mapEntry.IsDir() {
+				continue
 			}
+			if allowed := listed[worldName]; allowed != nil && !allowed[mapEntry.Name()] {
+				// A configured output_subdir can differ from the map name.
+				m, err := readManifest(filepath.Join(worldDir, mapEntry.Name(), "manifest.json"))
+				if err != nil || !allowed[m.Map] {
+					continue
+				}
+			}
+			mapDirs = append(mapDirs, mapEntry.Name())
 		}
 
 		sort.Strings(mapDirs)

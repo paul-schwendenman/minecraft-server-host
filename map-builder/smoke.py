@@ -61,3 +61,21 @@ maps:
     assert plan["snapshot"] == snapshot and "manifest.json" in plan["upload"]
     assert any(name.endswith(".webp") for name in plan["upload"])
     print("Offline restore, render and export passed")
+
+    # Exercise the same two CLI calls used during local idle shutdown.
+    base.with_name("original").rename(base)
+    with config.open("a") as stream:
+        stream.write("""  - name: manual
+    dimension: overworld
+    schedule: manual
+""")
+    maps = Path(tmp) / "local"
+    flags = ["--worlds-dir", base.parent, "--maps-dir", maps]
+    subprocess.run(["minecraftctl", "map", "build", "now", "default", *flags], check=True)
+    subprocess.run(["minecraftctl", "map", "manifest", "default", "--update-index", *flags], check=True)
+    listing = json.loads((maps / "world_manifest.json").read_text())
+    assert [entry["name"] for entry in listing[0]["maps"]] == ["overworld"]
+    assert (maps / "default/overworld/index.html").is_file()
+    assert not (maps / "default/manual").exists()
+    assert "manual" not in (maps / "index.html").read_text()
+    print("Local build and manual map exclusion passed")

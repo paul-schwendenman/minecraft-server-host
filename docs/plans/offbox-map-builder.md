@@ -251,8 +251,8 @@ the lock. Both executions succeeded. S3 verification found no missing or
 extra objects and validated the indexes and sampled hashes.
 
 Before live cutover, deploy the new backup CLI and verify config inclusion,
-remove the test fallback, validate formats and larger worlds, and implement
-the host mode selection. Current input checks operate per world.
+remove the test fallback, validate formats and larger worlds, and test
+the shared AMI with explicit host modes. Current input checks operate per world.
 
 A real idle shutdown then produced snapshot `4877e936` and an EC2 stopped
 event. EventBridge launched the workflow without a manual invocation.
@@ -261,3 +261,22 @@ snapshot and found unchanged render inputs. The checked ID advanced to
 `4877e936`, the rendered ID stayed at `0c72e79c`, and no maps were rendered
 or uploaded. The workflow succeeded, the owner record was clear and both
 the game server and builder were stopped.
+
+## Pre-cutover verification (2026-12-19)
+
+The offline container test restored a synthetic world from Restic, rendered
+and exported it, then ran the two local shutdown CLI commands. The generated
+index listed the automatic map and omitted the unrendered manual map.
+The ARM host used native Go tools with the pinned x86 renderer under QEMU.
+
+Regression tests cover an interrupted index upload, a failed manifest write,
+missing and failed worlds alongside a healthy world, and a newer snapshot
+arriving during a failed pass. Only matching build settings and world sets
+can share a rescan. An incompatible task waits for ownership, consuming part
+of its four-hour task timeout. These concurrency checks use simulated storage
+and task state.
+
+Before switching writers, exercise overlapping configurations with the new
+image on test. Verify a real managed idle stop, restart during rendering and
+Caddy behavior on the rebuilt AMI. The offline test does not exercise systemd,
+IAM or concurrent S3 writes.

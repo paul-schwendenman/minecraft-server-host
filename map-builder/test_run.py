@@ -54,6 +54,18 @@ class BuilderTest(unittest.TestCase):
         self.assertEqual(store.keys, ["isolated/state/default.json"])
         self.assertEqual(json.loads(store.data[store.keys[0]]), {"sha256": {}})
 
+    def test_interrupted_index_upload_retries_before_committing_state(self):
+        store = Store("isolated/maps/world_manifest.json")
+        state = "isolated/state/default.json"
+        with self.assertRaises(OSError):
+            run.publish(store, "test", "isolated", self.output, self.plan)
+        self.assertEqual(json.loads(store.data[state]), {"sha256": {}})
+        self.assertEqual(store.keys[-1], "isolated/maps/index.html")
+        store.fail = None
+        run.publish(store, "test", "isolated", self.output, self.plan)
+        self.assertEqual(store.keys[-2:], ["isolated/maps/world_manifest.json", state])
+        self.assertEqual(json.loads(store.data[state]), self.plan)
+
     @patch("run.subprocess.run")
     def test_sibling_preserved_and_incomplete_index_rejected(self, command):
         previous = [{"world": "other", "maps": [{"name": "overworld"}]}, {"world": "default"}]

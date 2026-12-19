@@ -439,3 +439,60 @@ func TestBuildTakesLock(t *testing.T) {
 	}
 	_ = held.Unlock()
 }
+
+func TestManualMapListingRequiresRenderedOutput(t *testing.T) {
+	b, worldDir := previewFixture(t)
+	cfg := strings.Replace(previewWorldConfig, "name: caves", "name: caves\n    schedule: manual", 1)
+	if err := os.WriteFile(filepath.Join(filepath.Dir(worldDir), "map-config.yml"), []byte(cfg), 0644); err != nil {
+		t.Fatal(err)
+	}
+	mb := &ManifestBuilder{worldsDir: b.worldsDir, mapsDir: b.mapsDir, builder: b}
+	dir := filepath.Join(b.mapsDir, "w", "cave")
+	if err := os.MkdirAll(filepath.Join(dir, "tiles"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	f := &previewUnmined{}
+	f.install(t)
+	check := func(want bool) {
+		t.Helper()
+		if err := mb.BuildManifests("w", ManifestOptions{GeneratePreviews: true}); err != nil {
+			t.Fatal(err)
+		}
+		if err := mb.BuildAggregateIndex(); err != nil {
+			t.Fatal(err)
+		}
+		for file, key := range map[string]string{"w/manifest.json": "caves", "world_manifest.json": "caves", "index.html": "./w/cave/"} {
+			data, err := os.ReadFile(filepath.Join(b.mapsDir, file))
+			if err != nil || strings.Contains(string(data), key) != want {
+				t.Errorf("%s: want listed=%t, got %s, %v", file, want, data, err)
+			}
+		}
+	}
+	check(false)
+	if exists(filepath.Join(dir, "preview.png")) || exists(filepath.Join(dir, "manifest.json")) {
+		t.Fatal("generated files for unrendered manual map")
+	}
+	writeFile(t, filepath.Join(dir, "index.html"), 12)
+	check(false)
+	writeFile(t, filepath.Join(dir, "tiles", "tile.webp"), 12)
+	check(true)
+	if err := os.Remove(filepath.Join(dir, "index.html")); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+}
+
+func TestManifestWriteFailureStopsPublication(t *testing.T) {
+	b, _ := previewFixture(t)
+	mb := &ManifestBuilder{worldsDir: b.worldsDir, mapsDir: b.mapsDir, builder: b}
+	dir := filepath.Join(b.mapsDir, "w")
+	if err := os.MkdirAll(filepath.Join(dir, "nether", "manifest.json"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := mb.BuildManifests("w", ManifestOptions{}); err == nil || !strings.Contains(err.Error(), "nether") {
+		t.Fatalf("expected failed nether manifest, got %v", err)
+	}
+	if exists(filepath.Join(dir, "manifest.json")) {
+		t.Fatal("published partial world manifest")
+	}
+}

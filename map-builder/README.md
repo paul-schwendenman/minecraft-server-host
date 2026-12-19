@@ -145,9 +145,12 @@ terraform -chdir=infra/test output -json map_builder |
 
 Only the coordinated entry point can publish to `map-builder-test/automatic/`.
 It uses conditional S3 writes to claim `owner.json`. A concurrent task marks
-the active owner pending and exits. The owner rechecks backup IDs after
-processing and consumes pending requests before releasing the lock. A retry
-can take over a stopped ECS owner's record. If ECS has forgotten an old task,
+the active owner pending and exits only if the image, WebP override, legacy
+snapshot and world set match. Other tasks wait for ownership within their
+workflow timeout. The owner checks for newer backups and honors pending
+requests even after a failed pass. It attempts all available worlds and
+reports unresolved failures together. A retry can take over a stopped ECS
+owner's record. If ECS has forgotten an old task,
 the record must be at least five minutes old. Ambiguous status fails closed.
 
 Select by the newest timestamp with both the world tag and exact world path.
