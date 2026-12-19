@@ -403,8 +403,8 @@ Every jar is present in `/opt/minecraft/jars/`. Every world has a
 `minecraftctl backup create <world>` snapshots `<world>/world/` with tag
 `<world>`. Only registered worlds get the daily timer, so the archives have to
 be done by hand. The weekly prune (`--keep-daily 7 --keep-weekly 4
---keep-monthly 3`, grouped by host and path) always keeps the newest snapshot
-per path, so a lone archive snapshot won't be pruned.
+--keep-monthly 3`, grouped by host and tags) always keeps the newest snapshot
+per world tag, so a lone archive snapshot won't be pruned.
 
 `backup create all` also covers each world's `server.properties`, `ops.json` and
 `map-config.yml`.
