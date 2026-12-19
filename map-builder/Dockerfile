@@ -27,5 +27,6 @@ COPY --from=cli /minecraftctl /usr/local/bin/
 USER builder
 WORKDIR /home/builder
 RUN test -x /usr/local/bin/minecraftctl && test -x /usr/local/bin/restic && test -x /opt/unmined/unmined-cli
+COPY map-builder/automatic.py /opt/automatic.py
 COPY map-builder/run.py /opt/map-builder.py
 ENTRYPOINT ["python3", "-u", "/opt/map-builder.py"]

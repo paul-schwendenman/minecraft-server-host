@@ -1,6 +1,6 @@
 # Map builder
 
-This is the manual test stage of the [off-box plan](../docs/plans/offbox-map-builder.md).
+This is the isolated test stage of the [off-box plan](../docs/plans/offbox-map-builder.md).
 One invocation renders a single pinned world snapshot from scratch. It runs as
 UID 25565 and needs a writable home directory and sufficient temporary space
 for restic, the restored world and output. No game server or systemd is needed.
@@ -71,10 +71,9 @@ Use a private test destination. Keep **one writer per namespace**.
   then aggregate indexes. It never deletes objects.
 - Publication is in place. An interrupted publish can leave mixed files.
   The state is invalidated before the first payload write so a retry uploads
-  all files. There is no distributed lock, automatic retry or cleanup yet.
+  all files. Manual namespaces have no distributed lock, automatic retry or cleanup.
 
-Production publication, scheduling, snapshot selection and duplicate-run
-suppression belong to the deployment phase. This image has no live-prefix
+Production publication remains disabled. This image has no live-prefix
 switch.
 
 ## Manual Fargate test
@@ -85,7 +84,7 @@ subnet attachment with outbound HTTPS only, and 14-day CloudWatch logs.
 The execution role injects the existing test restic password from an SSM
 SecureString. The task can read test backups and change repository locks.
 It can list the maps bucket but can only read and write objects under
-`map-builder-test/`. No service, scheduled tasks or game server changes.
+`map-builder-test/`. The optional event rule below uses the same task. No always-on service is needed.
 
 Use the checkout holding the existing test Terraform state and variables.
 Never initialize a second state for that environment. After reviewing and
@@ -124,3 +123,44 @@ map-builder/build.sh "$image"
 docker push "$image"
 docker logout "${image%%/*}"
 ```
+
+## Automatic trial
+
+The test module's `automatic` block sets the instance ID and world allowlist.
+Its `enabled` flag controls the EventBridge rule. The Step Functions Standard
+workflow can also be run directly while the rule is disabled. Inputs to the
+workflow cannot override the bucket, worlds or image. The workflow runs a
+Spot task, waits for completion, retries task errors twice (90 and 180 s
+delays), and checks the container exit status. Each attempt has a four-hour
+timeout. Inspect failures in Step Functions and the task's CloudWatch stream.
+
+```sh
+export AWS_PROFILE=minecraft AWS_DEFAULT_REGION=us-east-2
+machine=$(aws stepfunctions list-state-machines --query "stateMachines[?name=='minecraft-test-map-builder'].stateMachineArn" --output text)
+aws stepfunctions start-execution --state-machine-arn "$machine"
+# After success, verify the automatic namespace using the test Terraform state.
+terraform -chdir=infra/test output -json map_builder |
+  python3 -B map-builder/verify-test.py default automatic
+```
+
+Only the coordinated entry point can publish to `map-builder-test/automatic/`.
+It uses conditional S3 writes to claim `owner.json`. A concurrent task marks
+the active owner pending and exits. The owner rechecks backup IDs after
+processing and consumes pending requests before releasing the lock. A retry
+can take over a stopped ECS owner's record. If ECS has forgotten an old task,
+the record must be at least five minutes old. Ambiguous status fails closed.
+
+Select by the newest timestamp with both the world tag and exact world path.
+Never roll back to an older world to obtain configuration. Test uses a pinned
+`all` snapshot for a missing map config only, and overrides the image format
+to WebP in scratch. Remove the fallback after per-world backups include the
+config. If retention prunes that pinned snapshot before then, builds lacking
+config will fail.
+
+The last checked ID, last rendered ID, image tag, overrides and input hash
+live in the per-world state. Matching IDs and settings skip restore. A new ID
+requires a restore, but identical map inputs update only the checked ID.
+Consequently the manifest's last-played value reflects the last rendered
+snapshot. This is world-level detection. Any relevant change renders the
+entire world into clean scratch. A stop with no new backup can only use the
+last available snapshot. Automatic runs never write to the UI's live prefix.

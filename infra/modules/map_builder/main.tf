@@ -1,4 +1,4 @@
-# Manual tasks only. No ECS service or scheduled trigger.
+# One-shot tasks. Optional stop-event wiring lives in automatic.tf.
 variable "name" {
   type = string
 }

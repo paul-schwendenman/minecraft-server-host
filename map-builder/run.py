@@ -34,7 +34,7 @@ def restore_command(snapshot, world, target):
                   "--include", f"{source}/world", "--include", f"{source}/map-config.yml")
 
 
-def render(work, world, snapshot, webp=False):
+def restore(work, world, snapshot, webp=False, legacy=None):
     import yaml
 
     target = work / "restore"
@@ -42,6 +42,10 @@ def render(work, world, snapshot, webp=False):
     worlds = target / "srv/minecraft-server"
     source = worlds / world
     config = source / "map-config.yml"
+    if legacy and not config.exists() and not config.is_symlink():
+        print("Using pinned test config from", legacy)
+        data = subprocess.check_output(restic("dump", legacy, f"/srv/minecraft-server/{world}/map-config.yml"))
+        config.write_bytes(data)
     if not config.is_file() or config.is_symlink():
         raise ValueError("Snapshot lacks a regular map-config.yml")
     settings = yaml.safe_load(config.read_text())
@@ -58,6 +62,10 @@ def render(work, world, snapshot, webp=False):
         names.add(name)
         if entry.get("schedule") == "manual":
             raise ValueError("Manual maps require a separate publication policy")
+    return worlds, names
+
+
+def render(work, world, snapshot, worlds, names):
     maps = work / "maps"
     output = maps / world
     flags = ["--worlds-dir", worlds, "--maps-dir", maps]
@@ -149,6 +157,11 @@ def publish(s3, bucket, prefix, output, plan):
 
 
 def main():
+    import sys
+    if sys.argv[1:2] == ["--automatic"]:
+        import automatic
+        automatic.main(sys.modules[__name__], sys.argv[2:])
+        return
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("world", type=component)
     parser.add_argument("snapshot", help="unique restic ID or prefix")
@@ -164,11 +177,13 @@ def main():
     args = parser.parse_args()
     if bool(args.publish) != bool(args.run) or (args.publish and args.previous):
         parser.error("--publish requires --run and uses its own previous plan")
+    if args.run == "automatic":
+        parser.error("automatic is reserved for coordinated runs")
     snapshot = select_snapshot("all" if args.all_snapshot else args.world, args.snapshot)
     print("Rendering", args.world, snapshot["id"], snapshot["time"])
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        output = render(work, args.world, snapshot, args.webp)
+        output = render(work, args.world, snapshot, *restore(work, args.world, snapshot, args.webp))
         previous = args.previous
         siblings = []
         if args.publish:

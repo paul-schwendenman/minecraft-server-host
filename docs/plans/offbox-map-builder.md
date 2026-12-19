@@ -1,6 +1,6 @@
 # Off-box map builder and local map builds
 
-Status **manual Fargate Spot test deployed, automatic triggers pending** (2026-12-19).
+Status **automatic trial enabled on test for default, live cutover pending** (2026-12-19).
 
 Keep rendering out of play sessions. The [December lag investigation](map-build-lag.md)
 found back-to-back map builds competing with Minecraft on a t3.medium. Ship the
@@ -46,7 +46,7 @@ files with its own web server.
 ## Off-box workflow
 
 1. Filter EC2 state changes in EventBridge to this instance and `stopped`.
-   Start a Fargate Spot task. No nightly polling or backup marker. A stop
+   Start a Step Functions workflow that waits for a Fargate Spot task. No nightly polling or backup marker. A stop
    does not guarantee a backup. The stop hook can skip short sessions or
    give up after a minute of lock contention. Log stale or missing backups
    and let the next successful backup and trigger catch up.
@@ -232,7 +232,7 @@ exercises the unmodified AMD64 image on a native runner. The following test also
 The [test module](../../infra/test/map_builder.tf) provisions an on-demand
 4 vCPU / 8 GiB Fargate Spot task in us-east-2. The task role can write only
 restic locks and the isolated `map-builder-test/` prefix. No ECS service
-or EventBridge trigger is active. The existing game server still owns live
+or EventBridge trigger was active for this manual trial. The existing game server still owns live
 publication. Use the [test helper](../../map-builder/README.md#manual-fargate-test)
 to reproduce and verify a run.
 
@@ -258,3 +258,31 @@ files. None of the 24,576 tiles required upload. CSV differences therefore
 occur even across clean runs. This test exercised upload selection only.
 The task still did a full render, so skip unchanged inputs before launching
 or rendering in the automated workflow.
+
+## Automatic trial (2026-12-19)
+
+The [automatic test workflow](../../map-builder/README.md#automatic-trial)
+is enabled on the test instance only. EventBridge starts Step Functions on
+the EC2 stopped event. A Standard workflow waits for ECS to finish and
+bounds task time and retries. The test scope is `default` only, under
+`map-builder-test/automatic/`. Existing timers still publish the UI maps.
+
+The first workflow selected the newest per-world snapshot `0c72e79c`.
+Its backup predates the CLI change, so test explicitly pinned the config
+from `ef455941` and used WebP. A competing task set the pending flag on
+the active owner's record and exited. The owner published 24,692 files,
+noticed the rescan request, skipped the already checked ID and released
+the lock. Both executions succeeded. S3 verification found no missing or
+extra objects and validated the indexes and sampled hashes.
+
+Before live cutover, deploy the new backup CLI and verify config inclusion,
+remove the test fallback, validate formats and larger worlds, and implement
+the host mode selection. Current input checks operate per world.
+
+A real idle shutdown then produced snapshot `4877e936` and an EC2 stopped
+event. EventBridge launched the workflow without a manual invocation.
+Task `b223b2450c7b4d04b37c55c2336b19d1` restored the new 16.557 MiB
+snapshot and found unchanged render inputs. The checked ID advanced to
+`4877e936`, the rendered ID stayed at `0c72e79c`, and no maps were rendered
+or uploaded. The workflow succeeded, the owner record was clear and both
+the game server and builder were stopped.

@@ -311,6 +311,13 @@ Per-world backups include a regular `map-config.yml` alongside `world/` when
 present. Check the restored configuration before rendering older snapshots.
 A restore to the original location can also replace that configuration.
 
+For off-box change detection, `minecraftctl map input-hash default
+--worlds-dir "$restored/srv/minecraft-server"` prints a SHA-256 digest over
+the map config, relative paths and contents of Anvil and legacy region files
+(including external chunks), and the level fields read by the CLI except
+`LastPlayed`. It ignores player activity files and file mtimes. Compare the
+builder image and render overrides separately. Run against a stable restore.
+
 Use the pinned snapshot's restic `time` and an empty output directory.
 The map manifest keeps the actual render time and a separate `snapshot_epoch`
 for region comparisons. Older and live manifests fall back to render time.

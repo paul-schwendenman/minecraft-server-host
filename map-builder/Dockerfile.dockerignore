@@ -5,3 +5,4 @@
 !minecraftctl/internal/**
 !minecraftctl/pkg/**
 !map-builder/run.py
+!map-builder/automatic.py
