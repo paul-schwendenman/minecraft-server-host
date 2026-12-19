@@ -1,9 +1,9 @@
 # Rotating the restic backup password
 
 The `restic_password` Terraform variable is the encryption password for the world
-backup repository (`s3:s3.us-east-2.amazonaws.com/minecraft-<env>-backups`). It is
-written to `/etc/minecraft.env` on the instance by user_data
-(`infra/modules/mc_stack/main.tf`) and read by `minecraftctl backup ...`.
+backup repository (`s3:s3.us-east-2.amazonaws.com/minecraft-<env>-backups`). On a
+new data volume, user_data (`infra/modules/mc_stack/main.tf`) writes it to
+`/etc/minecraft.env`; it's read by `minecraftctl backup ...`.
 
 **Do not just change the variable.** The password unlocks the existing repository,
 so changing only the variable makes every existing backup unreadable. Rotate it in
@@ -13,6 +13,12 @@ Restic keeps passwords as key slots that all unlock the same master key. Rotatin
 adds and removes slots. Nothing is re-encrypted.
 
 ## On the server: `minecraftctl backup rotate-password`
+
+> **Needs a minecraftctl newer than v0.10.0.** Up to v0.10.0 it replaces the
+> `/etc/minecraft.env` symlink with a plain file, so the next instance gets the old
+> password back. v0.10.1 has the fix, but it isn't verified on test yet (see
+> [todo.md](todo.md)); until then, use the manual steps on prod. Check the server's
+> version with `minecraftctl --version`.
 
 With the instance running, the command does the repo and env-file part:
 
@@ -28,8 +34,8 @@ It adds a key for a new random password, verifies it (`restic key list` +
 key, and prints the new password once. If verification fails it leaves both keys
 and the env file alone and prints how to remove the new key. Then do
 [Update Terraform](#update-terraform) (tfvars stays manual) and delete
-`/etc/minecraft.env.bak`. The hand edit of `/etc/minecraft.env` in step 4 there
-isn't needed (it's already updated), and step 5 has no file to shred.
+`/etc/minecraft.env.bak`. Skip [Update the server](#update-the-server): the env
+file is already updated.
 
 The manual steps below are the fallback (e.g. the instance won't start, or you
 want to rotate from a laptop with the instance stopped).
@@ -39,7 +45,9 @@ want to rotate from a laptop with the instance stopped).
 - `restic` installed locally (`brew install restic`; the AMI ships 0.18.1)
 - AWS credentials with read/write on the backups bucket
 - The current password (`infra/<env>/terraform.tfvars`)
-- The instance is **stopped**, so no backup runs during the rotation
+- The instance is **stopped**, so no backup runs during the rotation. Its env file
+  still has the old password, so [update it](#update-the-server) as soon as the
+  instance is next up
 
 ## Steps
 
@@ -84,12 +92,26 @@ should run the verify step afterward.
 3. `cd infra/<env> && terraform plan`. The only difference from before should be
    the user_data on `module.mc_stack.aws_instance.minecraft`, which is folded
    into any planned instance replacement.
-4. Apply. A new instance writes `RESTIC_PASSWORD` to `/etc/minecraft.env` on first
-   boot. The env file lives on the root volume, so an existing instance keeps the
-   old value (the user_data script skips the append if the variable is already
-   set). If an instance is not being replaced, edit
-   `/etc/minecraft.env` on it by hand.
-5. `shred -u /tmp/restic-new.pw` (or `rm -P` on macOS).
+4. Apply when convenient. This does **not** change the password on the server:
+   it only sets the value a server with an empty data volume would start with.
+
+## Update the server
+
+`/etc/minecraft.env` is a symlink to `/srv/minecraft-server/minecraft.env` on the
+data volume, which outlives the instance. `setup-env.sh` reuses that file, and
+user_data skips `RESTIC_PASSWORD` when it's already set, so **even a replaced
+instance keeps the old password** until you edit the file:
+
+```bash
+ssh <instance>
+sudoedit /srv/minecraft-server/minecraft.env   # set RESTIC_PASSWORD=<new password>
+```
+
+Edit the real file, not the symlink, so the link stays in place. Backups that run
+before the edit fail (including the catch-up ones at boot); the next ones work.
+
+When [the check below](#verify-on-the-server) passes, delete the local copy:
+`shred -u /tmp/restic-new.pw` (or `rm -P` on macOS).
 
 ## Verify on the server
 
@@ -105,9 +127,10 @@ Both should succeed with the new password.
 
 - **Never remove the old key until the new one is verified** (step 3). If every
   valid password is lost, the backups cannot be recovered.
-- **Order matters relative to instance replacement.** If a new instance boots with
-  the old password after the old key was removed, its backups fail. Update tfvars
-  before applying.
+- **Replacing the instance doesn't update the password.** The env file is on the
+  data volume. Edit it by hand, or backups keep failing with the old password.
+- **Keep tfvars in step anyway.** A server with a new, empty data volume takes its
+  password from there.
 - **Still exposed elsewhere.** The password sits in user_data
   (readable via `ec2:DescribeInstanceAttribute`) and in `terraform.tfstate` /
   `terraform.tfstate.backup` (local, gitignored). A later apply overwrites the

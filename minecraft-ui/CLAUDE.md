@@ -45,11 +45,14 @@ pnpm -r format                   # Format code (prettier)
 
 **CI/CD (recommended):**
 - Worlds app: Push to `master` triggers `worlds-deploy.yml` (auto)
-- Manager app: Manual trigger via `manager-deploy.yml` (legacy)
+- Manager app (legacy): push to `master` triggers `manager-deploy.yml` (auto)
+- Pushes deploy to test. For prod, run the workflow by hand and pick `prod`
 
-**Manual:** `make deploy-ui` (requires AWS credentials)
+**Manual:** `make deploy-ui` (manager) or `make deploy-ui-worlds` (requires AWS credentials; build the app first)
 
 ## Test Environment
 
-- S3 Bucket: `minecraft-test-webapp`
-- CloudFront: `E35JG9QWEEVI98`
+| App | S3 bucket | CloudFront |
+|-----|-----------|------------|
+| Manager | `minecraft-test-webapp` | `E3BPLU2Q4JQ4EI` |
+| Worlds | `minecraft-test-webapp-maps` | `E2GIA1M21CFBMB` |

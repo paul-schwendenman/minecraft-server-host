@@ -55,13 +55,13 @@ For server-side changes (packer scripts, systemd units, autoshutdown), also try 
 
 ## CI/CD Deployments
 
-Lambdas and UI apps auto-deploy on push to `master`. See `docs/github-actions.md` for details.
+Lambdas and UI apps auto-deploy to test on push to `master`; prod is a manual run of the same workflows. See `docs/github-actions.md` for details.
 
 | Component | Workflow | Trigger |
 |-----------|----------|---------|
 | Lambdas | `lambdas-deploy.yml` | Auto on `lambda/` changes |
-| Worlds App | `worlds-deploy.yml` | Auto on `minecraft-ui/` changes |
-| Manager App | `manager-deploy.yml` | Manual only (legacy) |
+| Worlds App | `worlds-deploy.yml` | Auto on `apps/worlds/` or `libs/` changes |
+| Manager App (legacy) | `manager-deploy.yml` | Auto on `apps/manager/` or `libs/` changes |
 
 ## Architecture
 

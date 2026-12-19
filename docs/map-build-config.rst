@@ -101,7 +101,7 @@ Key                Type    Description
 ``chunkprocessors`` int    Number of chunks processed concurrently
 =================  ======  ================================================
 
-Use ``webp`` (the default). The pinned uNmINeD build (``0.20.10-dev``) crashes
+Use ``webp`` (the default). uNmINeD ``0.20.10-dev`` crashed
 encoding JPEG tiles, and its lossless webp tiles are smaller than JPEG ones
 anyway. Changing a map's format is safe: the next build that renders the map
 sees the old format in ``unmined.map.properties.js`` and re-renders all of it

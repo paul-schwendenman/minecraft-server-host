@@ -1,3 +1,8 @@
+---
+name: prod-debug
+description: Debug the production Minecraft server - control and worlds API endpoints, SSH and minecraftctl commands, hot-updating scripts or the CLI without a new AMI, the maps S3 layout, and blank or stale map previews. Use when investigating a problem on prod or deploying a fix to the running instance.
+---
+
 # Production Debugging
 
 Debug issues on the production Minecraft server.
@@ -9,10 +14,10 @@ Debug issues on the production Minecraft server.
 cd minecraftctl && make build-linux-amd64
 
 # Copy to server (must be running - see below)
-scp minecraftctl-linux-amd64 minecraft.paulandsierra.com:/tmp/
+scp -i ~/.ssh/minecraft-packer.pem minecraftctl-linux-amd64 ubuntu@minecraft.paulandsierra.com:/tmp/
 
 # Install on server
-ssh minecraft.paulandsierra.com "sudo install -m 755 /tmp/minecraftctl-linux-amd64 /usr/local/bin/minecraftctl"
+ssh -i ~/.ssh/minecraft-packer.pem ubuntu@minecraft.paulandsierra.com "sudo install -m 755 /tmp/minecraftctl-linux-amd64 /usr/local/bin/minecraftctl"
 ```
 
 ## Hot Updating Scripts with Packer
@@ -45,7 +50,7 @@ This is useful for:
 The EC2 server may be stopped. Before SSH:
 
 1. **Check status:** `curl -s https://www.minecraft.paulandsierra.com/api/status`
-2. **Start if needed:** `curl -s -X POST https://www.minecraft.paulandsierra.com/api/start`
+2. **Start if needed (ask the user first):** `curl -s -X POST https://www.minecraft.paulandsierra.com/api/start`
 3. **Sync DNS:** `curl -s -X POST https://www.minecraft.paulandsierra.com/api/syncdns`
 4. **Wait for running state** before SSH
 
@@ -59,6 +64,8 @@ Base URL: `https://www.minecraft.paulandsierra.com/api/`
 |----------|--------|-------------|
 | `/status` | GET | Server state, IP, DNS record |
 | `/start` | POST | Start EC2 instance |
+| `/start?world=<name>` | POST | Start a stopped instance into that world |
+| `/switch?world=<name>` | POST | Switch worlds on a running, empty server |
 | `/stop` | POST | Stop EC2 instance |
 | `/syncdns` | POST | Sync Route53 DNS with current IP |
 
@@ -76,7 +83,7 @@ Base URL: `https://maps.minecraft.paulandsierra.com/api/`
 
 ```bash
 # SSH into prod (after server started)
-ssh minecraft.paulandsierra.com
+ssh -i ~/.ssh/minecraft-packer.pem ubuntu@minecraft.paulandsierra.com
 
 # World info (needs sudo for level.dat access)
 sudo minecraftctl world info <world>
