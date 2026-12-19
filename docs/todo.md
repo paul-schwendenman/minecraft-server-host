@@ -12,11 +12,7 @@ Outstanding work, roughly in priority order. Details live in the linked plans.
 - [ ] **Remove the legacy uid remap on restore** (`LegacyIDs`/`RemapOwners` in `minecraftctl/pkg/backup/backup.go`), once no snapshot in either repo has files at 996/997 (prod's first all-25565 `all` snapshot is `9ba33f4c`, 2026-10-12; everything older still has them). Prune keeps a world's last snapshots however old they are, so check every snapshot (`restic ls --json <id>`), don't wait for rotation.
 - [ ] **Uid drift fixes declined 2026-09-23**: shut down when `minecraft.env` can't be read. Revisit if an instance stays up again. (The 996/997 files were re-owned at boot by `mount-ebs.sh`, since removed; caddy's uid is still unpinned, covered by `configure-caddy.sh`'s recursive chown.)
 
-- [ ] **Roll out the map-build lag fix on prod** ([plan](plans/map-build-lag.md)). The region-mtime skip and per-map `schedule` need the next AMI build. After prod boots on it:
-  - [ ] Set `mushroom` to `schedule: daily` in `/srv/minecraft-server/default/map-config.yml`, and check with `minecraftctl map build now default --schedule periodic --dry-run`.
-  - [ ] Enable `minecraft-map-build-daily@default.timer`. Prod's world was created before `world create` enabled it, so the daily maps would otherwise only build by hand.
-  - [ ] Lower `chunkprocessors` from 4 to 1 or 2 in the same file (option 4).
-  - [ ] Over the next sessions, compare "Can't keep up" warnings and map build times with the plan's baseline (77 warnings in session 1).
+- [ ] **Check the map-build lag fix over real play sessions** ([plan](plans/map-build-lag.md)): compare "Can't keep up" warnings and map build times with the plan's baseline (77 warnings in session 1). Rolled out on prod 2026-12-19 (`ami-02994fdebc7d71461`): `mushroom` is `schedule: daily`, `chunkprocessors` is 1, and the daily timer is on. First periodic build, with nobody online: 1m12s, 494M peak, no warnings.
 - [ ] **Map build upload and progress** ([plan](plans/shutdown-after-jobs-plan.md)): what's left of job-aware autoshutdown. Add `map build now --upload`, and show build progress in `map build status`.
 
 - [ ] **Re-measure boot-backup contention** on prod's first start of a later day. First boots on fresh root volumes (no timer stamps to catch up on) don't count: test was 54s to ready with 0 backups before ready, and prod's userspace took 1min 9s, including the uid remap (since removed).
