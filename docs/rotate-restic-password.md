@@ -16,8 +16,9 @@ adds and removes slots. Nothing is re-encrypted.
 
 > **Needs a minecraftctl newer than v0.10.0.** Up to v0.10.0 it replaces the
 > `/etc/minecraft.env` symlink with a plain file, so the next instance gets the old
-> password back. The fix is on `master` but not released or verified on test yet
-> (see [todo.md](todo.md)); until then, use the manual steps on prod.
+> password back. v0.10.1 has the fix, but it isn't verified on test yet (see
+> [todo.md](todo.md)); until then, use the manual steps on prod. Check the server's
+> version with `minecraftctl --version`.
 
 With the instance running, the command does the repo and env-file part:
 

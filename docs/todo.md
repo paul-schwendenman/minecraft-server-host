@@ -25,11 +25,9 @@ Outstanding work, roughly in priority order. Details live in the linked plans.
   - [ ] An `imageformat` switch killed partway: the `.format-change` marker makes the next build a forced full render, which then removes the old tiles.
   - [ ] First boot without the uid remap in `mount-ebs.sh`.
 
-- [ ] **Build a server AMI on the new base**: the base AMI was rebuilt 2026-12-19 (uNmINeD pinned at 0.20.11-dev), but the newest `minecraft-ubuntu-*` is from 2026-12-18. The build is skipped until minecraftctl is released.
-
 ## Later
 
-- [ ] **Verify `minecraftctl backup rotate-password` on test** ([plan](plans/minecraftctl-backup-password-rotation-plan.md)): not urgent. Built 2026-10-12. On test 2026-12-19 the rotation itself worked, but it replaced the `/etc/minecraft.env` symlink with a plain file, so the data volume kept the old password and the next instance's backups would fail. Fixed 2026-12-18: `SetKey` (`pkg/envfile/write.go`) follows symlinks; merged in #220, not in v0.10.0. **Don't use it on prod until a rotation with the fix is verified on test.**
+- [ ] **Verify `minecraftctl backup rotate-password` on test** ([plan](plans/minecraftctl-backup-password-rotation-plan.md)): not urgent. Built 2026-10-12. On test 2026-12-19 the rotation itself worked, but it replaced the `/etc/minecraft.env` symlink with a plain file, so the data volume kept the old password and the next instance's backups would fail. Fixed 2026-12-18: `SetKey` (`pkg/envfile/write.go`) follows symlinks; released in v0.10.1. **Don't use it on prod until a rotation with the fix is verified on test.**
 
 ## Big ideas
 
@@ -43,7 +41,7 @@ Outstanding work, roughly in priority order. Details live in the linked plans.
 
 - [ ] Delete `old` from test once you're happy with it on prod. Snapshots `b75cdcd0` (world) and `00ccb5fe` (all) are in `minecraft-prod-backups` (2026-09-24).
 
-- [ ] Delete stale local branches. Merged, safe to delete: `paul-schwendenman/unmined-webp`, `paul-schwendenman/world-switch-cli`, `paul-schwendenman/world-switching`, `upgrade-26.4`. Unmerged and local-only, decide: `replace-map-viewer` (5 commits), `testing-backup` (16), `backup/minecraftctl-todos-wip` (10).
+- [ ] Decide what to do with the unmerged, local-only branches: `replace-map-viewer` (5 commits), `testing-backup` (16), `backup/minecraftctl-todos-wip` (10).
 - [ ] Pin the packer version in CI. check against the other versions in tool-versions too like terraform
 
 ## Declined
