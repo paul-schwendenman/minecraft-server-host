@@ -2,6 +2,12 @@
 
 Status **automatic trial enabled on test for default, live cutover pending** (2026-12-19).
 
+The [host modes](../../infra/README.md#map-builds-on-the-game-host) are
+implemented but not deployed. Both stacks still omit the mode. First boot
+writes explicit choices to `/etc/minecraft-maps.env` on the root volume.
+The CLI and systemd use that file to keep legacy map timers off across world
+changes. World backups stay enabled.
+
 Keep rendering out of play sessions. The [December lag investigation](map-build-lag.md)
 found back-to-back map builds competing with Minecraft on a t3.medium. Ship the
 existing lag fix while this work proceeds. Maps can wait until a session ends.
@@ -36,52 +42,9 @@ Caddy serves only the local map directory today. Default it off, including in
 `shutdown` mode for hosts that want it. A standalone host can also serve the
 files with its own web server.
 
-- In Packer, disable and stop the packaged service in `install_base_deps.sh`.
-- Only for local serving, configure the map root, enable and start Caddy, and
-  check it in `mc-healthcheck.sh`. The current `configure-caddy.sh` assumes a
-  running service and reloads it. Skip certificate setup when serving is off.
-- Gate the game server's HTTP/HTTPS ingress in `infra/modules/mc_stack` on
-  local serving. Preserve existing certificate data and CloudFront access.
-
-## Off-box workflow
-
-1. Filter EC2 state changes in EventBridge to this instance and `stopped`.
-   Start a Step Functions workflow that waits for a Fargate Spot task. No nightly polling or backup marker. A stop
-   does not guarantee a backup. The stop hook can skip short sessions or
-   give up after a minute of lock contention. Log stale or missing backups
-   and let the next successful backup and trigger catch up.
-2. Serialize publication per environment. Coalesce duplicate events and
-   record pending work if another run owns the lease. Recheck for newer
-   snapshots before releasing it and handle events arriving during release.
-   Recover expired leases and retry failed or interrupted tasks with bounds.
-   Support manual runs for one world, a pinned snapshot or a forced rebuild.
-   Keep historical output separate from current maps by default.
-3. Discover the latest successful per-world snapshots and pin each restore
-   to its ID. Compare with the last successfully published inputs. The same
-   ID can skip work when config and renderer inputs still match. Daily
-   `Persistent=true` timers can snapshot untouched worlds on boot. For new
-   IDs, test a cheap comparison of render inputs, including map config.
-   A restic tree hash may also change for unrelated player data. Fall back
-   to restoring and using the CLI's per-map checks when uncertain.
-4. Restore into scratch, start changed maps in empty directories, and build
-   all due maps across schedules. Validate output before publishing. Update
-   the aggregate index using manifests for untouched worlds too. Publish
-   changed files, then manifests and index, and record success only after
-   publication succeeds. Refresh the cache from successful output.
-
-### Snapshot correctness
-
-- Per-world backups currently cover `<world>/world` only. Include the sibling
-  `map-config.yml` when present and test existing restore paths. For older
-  snapshots without config, require a known matching config or skip with a
-  diagnostic. Never infer deletion from missing inputs.
-- Separate render time from the source cutoff used by `pkg/maps/plan.go`.
-  A second session can change regions after snapshot A but before A's render
-  starts. Use a conservative snapshot start time for stable snapshots and
-  compare source inputs or rebuild when consistency is uncertain. Test this
-  overlap, config-only changes and deleted regions.
-- Allow restic shared lock creation and removal with narrowly scoped access.
-  Retry around exclusive prune locks. Keep backup data read-only.
+The shared AMI disables Caddy. For explicit modes, only
+`shutdown` with `serve_local_maps = true` starts it, configures HTTPS when a
+domain is present, opens web ingress and includes Caddy in health checks.
 
 ### Cache and publishing
 
@@ -126,6 +89,18 @@ the idle action, either power off or leave the host running with Minecraft
 stopped. Keep the host awake during this sequence. Bound build and upload
 time, report failures and continue shutdown. A restart request should cancel
 the pending poweroff and stop rendering before gameplay resumes.
+
+The idle check queues `minecraft-idle.service`. Its conflict and ordering
+with `minecraft@.service` let systemd finish the stop-time backup before
+running the local build. It updates the manifest and optionally uploads
+without deleting remote files. A later idle check handles poweroff even
+after failure or the six-hour timeout. Set `IDLE_ACTION=stop` to leave the
+host up. Starting a world cancels the job. Local output is updated in place,
+so cancellation can leave partial files.
+
+Temporary systemd units on test verified backup ordering and restart
+cancellation with stand-ins. Verify a real render and upload on the rebuilt
+AMI before enabling this mode.
 
 A direct EC2 stop from the web UI can bypass this flow. Catch up at the next
 managed idle shutdown or via a manual build. Avoid long renders in the OS

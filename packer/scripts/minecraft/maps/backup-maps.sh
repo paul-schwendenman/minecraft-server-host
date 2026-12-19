@@ -2,6 +2,10 @@
 set -euo pipefail
 
 WORLD="${1:-all}"
+sync_flags=(--delete)
+# Local idle builds can coexist with maps published by a different machine.
+# A partial local tree must never remove those objects.
+if [[ ${2:-} == --keep-existing ]]; then sync_flags=(); fi
 BASE_DIR="/var/www/map"
 BUCKET="${MC_MAP_BUCKET:-}"
 
@@ -11,6 +15,10 @@ if [[ -z "$BUCKET" ]]; then
 fi
 
 if ! command -v aws >/dev/null 2>&1; then
+  if [[ ${2:-} == --keep-existing ]]; then
+    echo "AWS CLI required for shutdown upload" >&2
+    exit 1
+  fi
   echo "AWS CLI not installed; skipping map backup"
   exit 0
 fi
@@ -32,7 +40,7 @@ backup_world() {
     #   --transfers 8 \
     #   --progress
 
-    aws s3 sync "$dir" "s3://$BUCKET/maps/$world/" --delete --no-progress
+    aws s3 sync "$dir" "s3://$BUCKET/maps/$world/" "${sync_flags[@]}" --no-progress
     echo "Backup complete for $world."
   else
     echo "Skipping missing map directory: $dir"
@@ -48,7 +56,8 @@ backup_root_files() {
   done
 }
 
-if [[ "$WORLD" == "all" ]]; then
+# In shutdown mode the argument is always one literal world name.
+if [[ "$WORLD" == "all" && ${2:-} != --keep-existing ]]; then
   echo "Backing up all maps under $BASE_DIR"
   for d in "${BASE_DIR}"/*; do
     if [[ -d "$d" ]]; then

@@ -39,6 +39,19 @@ power_off() {
     logger -t autoshutdown "Skipping shutdown: server console opened"
     exit 0
   fi
+  if [[ -n "$running" && ( ${MC_MAP_BUILD_MODE:-} == shutdown || ${IDLE_ACTION:-poweroff} == stop ) ]]; then
+    # Never stop multiple worlds based on the player count of a single server.
+    if [[ $running == *$'\n'* || ! $running =~ ^minecraft@([a-zA-Z0-9_][a-zA-Z0-9_.-]*)\.service[[:space:]] ]]; then
+      logger -p user.err -t autoshutdown "Cannot identify a single running world"
+      exit 1
+    fi
+    printf '%s\n' "${BASH_REMATCH[1]}" > "${STATE_DIR}/idle-world"
+    rm -f "${TOUCH_FILE}"
+    logger -t autoshutdown "$1, stopping Minecraft for idle shutdown"
+    sudo /usr/bin/systemctl --no-block start minecraft-idle.service
+    exit 0
+  fi
+  [[ ${IDLE_ACTION:-poweroff} == poweroff ]] || exit 0
   logger -t autoshutdown "$1, shutting down now"
   rm -f "${TOUCH_FILE}"
   sudo /sbin/poweroff
@@ -97,10 +110,22 @@ exec 8<&-
 # idle powers off at the first check after the build ends instead of starting
 # the count over. That check still asks RCON, so players who joined meanwhile
 # clear it as usual.
-MAP_WORK=$(pgrep -af '(^|/)minecraftctl map (build now|manifest)( |$)|(^|/)backup-maps\.sh( |$)' || true)
-if [[ -n "${MAP_WORK}" ]]; then
-  logger -t autoshutdown "Skipping shutdown: map build/upload running: $(echo "${MAP_WORK}" | sed 's/^[0-9]* //' | paste -sd ';' -)"
-  exit 0
+if [[ ${MC_MAP_BUILD_MODE:-shutdown} == shutdown ]]; then
+  MAP_WORK=$(pgrep -af '(^|/)minecraftctl map (build now|manifest)( |$)|(^|/)backup-maps\.sh( |$)' || true)
+  if [[ -n "${MAP_WORK}" ]]; then
+    logger -t autoshutdown "Skipping shutdown: map build/upload running: $(echo "${MAP_WORK}" | sed 's/^[0-9]* //' | paste -sd ';' -)"
+    exit 0
+  fi
+fi
+
+# A oneshot is activating until its last command exits. Also check queued
+# jobs while systemd is still stopping Java or waiting on the backup.
+if [[ ${MC_MAP_BUILD_MODE:-} == shutdown || ${IDLE_ACTION:-poweroff} == stop ]]; then
+  jobs=$(systemctl list-jobs --no-legend --no-pager)
+  if [[ "$jobs" == *minecraft-idle.service* || "$jobs" == *minecraft@*.service* ]]; then
+    logger -t autoshutdown "Skipping shutdown: world transition or idle job in progress"
+    exit 0
+  fi
 fi
 
 # Skip while world backups run, for the same reasons and keeping the idle marker
@@ -117,9 +142,9 @@ if [[ -n "${BACKUP_WORK}" ]]; then
 fi
 
 # Check if any minecraft service is running
-RUNNING_SERVICES=$(systemctl list-units --type=service --state=running 'minecraft@*.service' --no-legend 2>/dev/null | wc -l)
+running=$(systemctl list-units --type=service --state=running 'minecraft@*.service' --no-legend --plain 2>/dev/null)
 
-if [[ "${RUNNING_SERVICES}" -eq 0 ]]; then
+if [[ -z "$running" ]]; then
   power_off "No minecraft services running"
 fi
 
@@ -127,7 +152,7 @@ fi
 # minecraftctl reads RCON_PASSWORD, RCON_HOST, and RCON_PORT from environment variables
 if [[ -r /etc/minecraft.env ]]; then
   source /etc/minecraft.env
-else
+elif [[ -z ${RCON_PASSWORD:-} ]]; then
   echo "Error: /etc/minecraft.env not readable" >&2
   exit 1
 fi

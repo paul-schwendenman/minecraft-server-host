@@ -1,0 +1,18 @@
+[Unit]
+Description=Finish idle shutdown after Minecraft stops and completes its backup
+# minecraft@.service conflicts with this unit and orders the two services.
+# Starting a world cancels this job, including any renderer or upload.
+[Service]
+Type=oneshot
+User=minecraft
+EnvironmentFile=-/etc/minecraft.env
+EnvironmentFile=-/etc/minecraft-maps.env
+ExecStart=/usr/local/libexec/minecraft/idle
+TimeoutStartSec=6h
+TimeoutStopSec=30s
+KillMode=control-group
+# A world start cancels this oneshot with SIGTERM.
+SuccessExitStatus=SIGTERM
+ProtectSystem=full
+ProtectHome=true
+NoNewPrivileges=true

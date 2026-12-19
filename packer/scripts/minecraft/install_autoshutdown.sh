@@ -13,5 +13,8 @@ sudo install -Dm440 "${SRC_DIR}/minecraft-shutdown.sudoers" "${DEST_SUDOERS}/min
 sudo install -Dm644 "${SRC_DIR}/minecraft-switch-lock.conf" /etc/tmpfiles.d/minecraft-switch-lock.conf
 sudo install -Dm644 "${SRC_DIR}/minecraft-console-lock.conf" /etc/tmpfiles.d/minecraft-console-lock.conf
 
+sudo install -Dm755 "${SRC_DIR}/minecraft-idle.sh" /usr/local/libexec/minecraft/idle
+sudo install -Dm644 "${SRC_DIR}/minecraft-idle.service" "${DEST_ETC}/minecraft-idle.service"
+
 sudo systemctl daemon-reload
 sudo systemctl enable autoshutdown.timer

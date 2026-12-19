@@ -1,3 +1,13 @@
+locals {
+  # Keep existing stacks unchanged until the new AMI and publisher are ready.
+  serve_maps = var.map_build_mode == null || var.serve_local_maps
+  setup_maps = var.map_build_mode == null ? "/usr/local/bin/setup-maps.sh" : chomp(<<-SCRIPT
+    test -x /usr/local/libexec/minecraft/idle || { echo "AMI lacks map mode support"; exit 1; }
+    /usr/local/bin/setup-maps.sh ${var.map_build_mode} ${var.serve_local_maps} ${var.upload_shutdown_maps} || exit 1
+  SCRIPT
+  )
+}
+
 resource "aws_security_group" "minecraft" {
   name        = "${var.name}-sg"
   description = "Allow Minecraft, SSH, and Web"
@@ -20,22 +30,16 @@ resource "aws_security_group" "minecraft" {
     cidr_blocks = var.ssh_cidr_blocks
   }
 
-  ingress {
-    description      = "HTTP"
-    from_port        = 80
-    to_port          = 80
-    protocol         = "tcp"
-    cidr_blocks      = ["0.0.0.0/0"]
-    ipv6_cidr_blocks = ["::/0"]
-  }
-
-  ingress {
-    description      = "HTTPS"
-    from_port        = 443
-    to_port          = 443
-    protocol         = "tcp"
-    cidr_blocks      = ["0.0.0.0/0"]
-    ipv6_cidr_blocks = ["::/0"]
+  dynamic "ingress" {
+    for_each = local.serve_maps ? { HTTP = 80, HTTPS = 443 } : {}
+    content {
+      description      = ingress.key
+      from_port        = ingress.value
+      to_port          = ingress.value
+      protocol         = "tcp"
+      cidr_blocks      = ["0.0.0.0/0"]
+      ipv6_cidr_blocks = ["::/0"]
+    }
   }
 
   egress {
@@ -71,7 +75,18 @@ resource "aws_instance" "minecraft" {
     instance_metadata_tags = "enabled"
   }
 
+  # Cloud-init runs once. A mode change must provision a new root volume.
+  user_data_replace_on_change = var.map_build_mode != null
+
   lifecycle {
+    precondition {
+      condition     = (!var.serve_local_maps && !var.upload_shutdown_maps) || var.map_build_mode == "shutdown"
+      error_message = "Local serving and upload require shutdown mode."
+    }
+    precondition {
+      condition     = !var.upload_shutdown_maps || var.map_bucket != ""
+      error_message = "Uploading local maps requires a map bucket."
+    }
     ignore_changes = [
       associate_public_ip_address,
       # Set by the control lambda (/start?world=), not by Terraform
@@ -84,7 +99,7 @@ resource "aws_instance" "minecraft" {
               #!/bin/bash
               /usr/local/bin/mount-ebs.sh
               /usr/local/bin/setup-env.sh
-              /usr/local/bin/setup-maps.sh
+              ${local.setup_maps}
               /usr/local/bin/create-world.sh ${var.world_name} ${var.world_version} ${var.world_seed}
               if ! grep -q '^MC_MAP_BUCKET=' /etc/minecraft.env; then
                 echo "MC_MAP_BUCKET=${var.map_bucket}" | sudo tee -a /etc/minecraft.env
@@ -113,7 +128,7 @@ resource "aws_instance" "minecraft" {
               if ! grep -q '^ROUTE53_DNS_NAME=' /etc/minecraft.env; then
                 echo "ROUTE53_DNS_NAME=${var.route53_dns_name}" | sudo tee -a /etc/minecraft.env
               fi
-              /usr/local/bin/configure-caddy.sh ${var.route53_dns_name}
+              %{if local.serve_maps}/usr/local/bin/configure-caddy.sh ${var.route53_dns_name}%{endif}
               %{endif}
               EOT
 

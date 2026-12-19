@@ -142,14 +142,20 @@ Systemd Units
   progress (it holds ``/run/minecraft-switch.lock``), or an open
   ``minecraftctl console`` (each holds ``/run/minecraft-console.lock``
   shared), skips shutdown.
-- **minecraft-map-build@.timer** / **.service**: renders a world's maps 5
+- **minecraft-idle.service**: in shutdown mode, the idle check starts this
+  job to stop the world, wait for its backup, render and optionally upload.
+  Starting a world cancels the job. The next idle check powers off once the
+  job finishes, fails or reaches its six-hour limit. Set ``IDLE_ACTION=stop``
+  in ``/etc/minecraft.env`` to leave the machine running with Minecraft stopped.
+  Inspect the job with ``journalctl -u minecraft-idle.service``.
+- **minecraft-map-build@.timer** / **.service** (legacy only): renders a world's maps 5
   minutes after the world starts, then every 15 minutes while it runs. The
   timer requires the world's ``minecraft@`` unit, so it's enabled per world but never started on its own.
   The service runs ``minecraftctl map build now <world> --schedule periodic``
   then ``minecraftctl map manifest <world> --update-index``. It builds only
   maps whose ``schedule`` in ``map-config.yml`` is ``periodic`` (the default).
   Each successful build starts ``minecraft-map-backup@`` to upload the maps.
-- **minecraft-map-backup@.timer** / **.service**: uploads a world's rendered
+- **minecraft-map-backup@.timer** / **.service** (legacy only): uploads a world's rendered
   maps to S3, after each build and twice a day.
 - **minecraft-world-backup@.timer** / **.service**: daily restic snapshot of
   a world's ``world/`` directory. ``minecraft@.service`` also takes one when a
