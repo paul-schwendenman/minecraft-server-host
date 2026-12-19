@@ -46,6 +46,25 @@ func TestInitRepository(t *testing.T) {
 	}
 }
 
+func TestInitRepositoryOtherErrorsDontInit(t *testing.T) {
+	c := &Config{Repository: "s3:example/bucket", Password: "pw"}
+	for code, msg := range map[string]string{
+		"1":  "Fatal: unable to open config file: Access Denied",
+		"11": "unable to create lock in backend: repository is already locked",
+		"12": "Fatal: wrong password or no key found",
+	} {
+		fakeRestic(t, `echo "`+msg+`" >&2; exit `+code)
+		got := recordRuns(t)
+		err := c.InitRepository()
+		if err == nil || !strings.Contains(err.Error(), msg) {
+			t.Errorf("exit %s: InitRepository() = %v, want restic's message %q", code, err, msg)
+		}
+		if len(*got) != 0 {
+			t.Errorf("exit %s: ran %v, want nothing", code, *got)
+		}
+	}
+}
+
 func TestCreateAllWorlds(t *testing.T) {
 	fakeRestic(t, "exit 0")
 	got := recordRuns(t)
@@ -97,7 +116,7 @@ func TestCreateErrors(t *testing.T) {
 	c := &Config{Repository: "r", Password: "pw", WorldsDir: t.TempDir()}
 
 	// No repo and init fails
-	fakeRestic(t, "exit 1")
+	fakeRestic(t, "exit 10")
 	recordRunsErr(t, func([]string) error { return errors.New("init failed") })
 	if err := c.Create(""); err == nil || !strings.Contains(err.Error(), "failed to initialize repository") {
 		t.Errorf("Create() = %v, want an init error", err)

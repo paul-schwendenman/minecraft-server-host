@@ -4,11 +4,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/paul/minecraftctl/pkg/chunks"
 	"github.com/paul/minecraftctl/pkg/config"
 )
 
@@ -57,8 +60,11 @@ type MapPlan struct {
 type planInput struct {
 	mapDef         config.MapDefinition
 	defaults       config.MapDefaults
-	renderedFormat string    // from unmined.map.properties.js, "" if unknown
-	manifest       *Manifest // nil if missing or unreadable
+	renderedFormat string // from unmined.map.properties.js, "" if unknown
+	// interruptedFrom is the old format of a format change that was killed
+	// before it finished, "" if there isn't one
+	interruptedFrom string
+	manifest        *Manifest // nil if missing or unreadable
 	// regionMtime is the newest mtime (Unix seconds) of the region files the
 	// map draws: those overlapping its crop, or every one in its dimension
 	regionMtime int64
@@ -98,12 +104,19 @@ func decideMap(in planInput) (MapPlan, error) {
 	}
 
 	formatChanged := in.renderedFormat != "" && !strings.EqualFold(in.renderedFormat, in.defaults.ImageFormat)
+	if in.interruptedFrom != "" {
+		p.PrevFormat = in.interruptedFrom
+	}
 	crop, err := cropArea(in.mapDef)
 	if err != nil {
 		return p, err
 	}
 
 	if in.rangesOnly {
+		if in.interruptedFrom != "" {
+			return p, fmt.Errorf("an imageformat change from %s was interrupted: a full rebuild is needed; run without --ranges-only",
+				in.interruptedFrom)
+		}
 		if formatChanged {
 			return p, fmt.Errorf("imageformat changed (%s→%s): a full rebuild is needed; run without --ranges-only",
 				in.renderedFormat, in.defaults.ImageFormat)
@@ -124,6 +137,12 @@ func decideMap(in planInput) (MapPlan, error) {
 	}
 
 	switch {
+	case in.interruptedFrom != "":
+		// The tiles are a mix of formats, whatever the properties file says
+		p.Action = ActionFull
+		p.Reason = fmt.Sprintf("imageformat change from %s was interrupted", in.interruptedFrom)
+		p.FormatChanged = true
+		p.Force = true
 	case formatChanged:
 		p.Action = ActionFull
 		p.Reason = fmt.Sprintf("imageformat changed (%s→%s)", in.renderedFormat, in.defaults.ImageFormat)
@@ -282,6 +301,24 @@ func planMap(mapDef config.MapDefinition, defaults config.MapDefaults, worldDir,
 		}, nil
 	}
 
+	// New worlds list a nether and end map before anyone has been there, so a
+	// dimension without data isn't a failure, unless the map was asked for by
+	// name or the dimension is the overworld (always there) or an unknown one
+	overworld := mapDef.Dimension == "overworld" || mapDef.Dimension == "0"
+	dirErr := chunks.CheckRegionDir(worldDir, mapDef.Dimension)
+	if errors.Is(dirErr, fs.ErrNotExist) && opts.MapName == "" &&
+		!overworld && chunks.KnownDimension(mapDef.Dimension) {
+		return MapPlan{
+			Map:       mapDef.Name,
+			Action:    ActionSkip,
+			Reason:    fmt.Sprintf("dimension %s has no region data yet", mapDef.Dimension),
+			mapDef:    mapDef,
+			defaults:  defaults,
+			worldDir:  worldDir,
+			mapOutput: mapOutput,
+		}, nil
+	}
+
 	var manifest *Manifest
 	if m, err := readManifest(filepath.Join(mapOutput, "manifest.json")); err == nil {
 		manifest = m
@@ -297,20 +334,26 @@ func planMap(mapDef config.MapDefinition, defaults config.MapDefaults, worldDir,
 	var changedRegions int
 	bounds, regionErr := mapRegionBounds(mapDef)
 	if regionErr == nil {
+		// Planned as a render, so the build reports this map as failed
+		// instead of finding no changed regions and calling it up to date
+		regionErr = dirErr
+	}
+	if regionErr == nil {
 		regionDir, _ := findRegionDir(worldDir, mapDef.Dimension)
 		regionMtime, changedRegions, regionErr = regionChanges(regionDir, bounds, since)
 	}
 
 	p, err := decideMap(planInput{
-		mapDef:         mapDef,
-		defaults:       defaults,
-		renderedFormat: renderedImageFormat(mapOutput),
-		manifest:       manifest,
-		regionMtime:    regionMtime,
-		changedRegions: changedRegions,
-		regionErr:      regionErr,
-		force:          opts.Force,
-		rangesOnly:     opts.RangesOnly,
+		mapDef:          mapDef,
+		defaults:        defaults,
+		renderedFormat:  renderedImageFormat(mapOutput),
+		interruptedFrom: interruptedFormatChange(mapOutput),
+		manifest:        manifest,
+		regionMtime:     regionMtime,
+		changedRegions:  changedRegions,
+		regionErr:       regionErr,
+		force:           opts.Force,
+		rangesOnly:      opts.RangesOnly,
 	})
 	p.defaults = defaults
 	p.worldDir = worldDir

@@ -15,8 +15,9 @@ MINECRAFT_GROUP="minecraft"
 #
 # 25565 (the Minecraft port) is far outside the ranges Ubuntu allocates from: system
 # accounts count down from 999 (996 became dhcpcd on 26.04) and regular users count
-# up from 1000. Files from the old IDs (996, and 997 before that) are re-owned by
-# mount-ebs.sh on first boot and by `minecraftctl backup restore`.
+# up from 1000. `minecraftctl backup restore` re-owns files from the old IDs (996, and
+# 997 before that). Booting doesn't: a volume restored from an EBS snapshot older than
+# 2026-10-12 needs a manual chown.
 MINECRAFT_UID="${MINECRAFT_UID:-25565}"
 MINECRAFT_GID="${MINECRAFT_GID:-25565}"
 
