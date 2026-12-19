@@ -146,3 +146,42 @@ poweroff path. Keep backup safeguards from the
    Caddy stays inactive and ports 80/443 are closed when local serving is off.
    Roll back by disabling the new writer before restoring the previous one.
    Keep a single AMI. Revisit optional package installation only if worthwhile.
+
+## First reuse experiment (2026-12-18)
+
+Ran [map-reuse.py](../../scripts/map-reuse.py) on the test t3.small with
+Minecraft stopped, using the installed CLI and the same current test config
+for both restores. SSM command `2ca9d716-deb6-4c2d-a08b-28df4cb824f9`.
+To repeat on Linux with GNU tar, restic credentials and a trusted local
+config, run as an unprivileged user with sufficient scratch space.
+
+```sh
+python3 scripts/map-reuse.py 430cb20b 400f61d7 /srv/minecraft-server/default/map-config.yml --scratch /var/tmp
+```
+
+The script restores test `default` snapshots into separate directories, checks
+the archive round trip including nanosecond mtimes, substitutes A's snapshot
+time in the scratch manifests, and compares cached B with clean B. It removes
+scratch on exit and never publishes. Snapshot IDs depend on retention.
+
+| Measurement | Result |
+| --- | --- |
+| Restore A and B | 16.557 MiB and 1.0 s each |
+| Clean A / cached B / clean B builds | 404.4 / 199.6 / 410.9 s |
+| Manifest generation | 5.1–5.2 s per build |
+| Local tar creation / extraction | 0.3 / 0.6 s |
+| Largest sampled scratch usage / systemd peak memory | 469 MiB / 1.3G |
+| A to cached B | 26 new or changed files, 456,009 bytes, no deletions |
+| Cached B vs clean B | Zero tile or map properties differences, 54 metadata CSV differences, 5 other differences |
+
+**Partial result.** The comparison exited nonzero for metadata differences.
+No tile bytes changed from A to B. Nether and End had no region data.
+This shows reuse for visually unchanged terrain. It cannot establish that
+changed tiles are invalidated correctly. Of the files with unchanged bytes,
+4,145 acquired new mtimes. Compare content for publishing. The file delta
+excludes archive transfers. No S3 upload duration or cost was measured.
+
+Next, capture representative CSV differences and identify the five other
+files, then repeat with visibly changed regions and test a subsequent render
+from the refreshed cache. Measure uploads against an isolated destination
+and size the builder using a representative larger world before rollout.
