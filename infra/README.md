@@ -73,11 +73,14 @@ upload_shutdown_maps = false
 Every explicit mode disables the old map timers and preserves world backups.
 Both flags default to false and require `shutdown` when enabled. Local serving
 starts Caddy and opens ports 80 and 443. Upload requires `map_bucket` and
-syncs without deleting existing objects. A direct EC2 stop bypasses local
+syncs without deleting existing objects. The uploader reads the published
+`maps/world_manifest.json` to preserve other worlds in both shared listings.
+A direct EC2 stop bypasses local
 rendering.
 
 **Migration** — Release the updated CLI and bake the shared AMI before
-selecting a mode. Explicit modes replace the instance when user data changes.
+selecting a mode. Changes to user data replace the instance in every mode,
+including a return to legacy.
 Omitting the mode preserves legacy timers, Caddy and ingress for unmigrated
 stacks. Test and production still omit it. The test builder writes to an
 isolated prefix. Selecting `offbox` alone would stop live map updates.

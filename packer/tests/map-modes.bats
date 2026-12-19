@@ -81,9 +81,40 @@ teardown() {
     assert_mock_called_with 'backup-maps.sh foo --keep-existing'
 }
 
-@test "idle uploads leave older keys intact" {
+prepare_upload() {
     export MC_MAP_BUCKET=bucket
-    mkdir -p "$TEST_TEMP_DIR/var/www/map/foo"
+    mkdir -p "$TEST_TEMP_DIR/var/www/map/$1"
+    echo '{"world":"'"$1"'","maps":[{"name":"fresh"}]}' > "$TEST_TEMP_DIR/var/www/map/$1/manifest.json"
+    cat > "$MOCK_BIN/aws" <<'MOCK'
+#!/usr/bin/env bash
+echo "aws $*" >> "$TEST_TEMP_DIR/mock_calls.log"
+case "$1 $2" in
+    's3api list-objects-v2')
+        if [[ -f $TEST_TEMP_DIR/remote ]]; then
+            echo '{"Contents":[{"Key":"maps/world_manifest.json"}]}'
+        else
+            echo '{}'
+        fi ;;
+    's3 cp')
+        if [[ $3 == s3://* ]]; then
+            cp "$TEST_TEMP_DIR/remote" "$4"
+        else
+            cp "$3" "$TEST_TEMP_DIR/"
+        fi ;;
+esac
+MOCK
+    cat > "$MOCK_BIN/minecraftctl" <<'MOCK'
+#!/usr/bin/env bash
+if [[ -n ${INDEX_CLI:-} ]]; then exec "$INDEX_CLI" "$@"; fi
+cd "$4" || exit 1
+jq -s . */manifest.json > world_manifest.json
+printf '%s\n' */*/ > index.html
+MOCK
+}
+
+@test "idle uploads leave older keys intact" {
+    prepare_upload foo
+
     run bash "$UPLOAD" foo --keep-existing
     [ "$status" -eq 0 ]
     assert_mock_called_with 'aws s3 sync'
@@ -91,8 +122,8 @@ teardown() {
 }
 
 @test "idle upload for a world named all only syncs that world" {
-    export MC_MAP_BUCKET=bucket
-    mkdir -p "$TEST_TEMP_DIR/var/www/map/all" "$TEST_TEMP_DIR/var/www/map/foo"
+    prepare_upload all
+    mkdir -p "$TEST_TEMP_DIR/var/www/map/foo"
     run bash "$UPLOAD" all --keep-existing
     [ "$status" -eq 0 ]
     assert_mock_called_with 's3://bucket/maps/all/'
@@ -121,4 +152,24 @@ teardown() {
     run bash "$IDLE"
     [ "$status" -ne 0 ]
     ! assert_mock_called_with "minecraftctl map"
+}
+
+@test "idle upload merges published siblings and replaces only the current listing" {
+    prepare_upload foo
+    echo '[{"world":"bar","maps":[{"name":"remote"}]},{"world":"foo","maps":[{"name":"stale"}]}]' > "$TEST_TEMP_DIR/remote"
+    run bash "$UPLOAD" foo --keep-existing
+    [ "$status" -eq 0 ]
+    jq -e 'map([.world,.maps[0].name]) == [["bar","remote"],["foo","fresh"]]' "$TEST_TEMP_DIR/world_manifest.json"
+    grep -q 'bar/remote/' "$TEST_TEMP_DIR/index.html"
+    grep -q 'foo/fresh/' "$TEST_TEMP_DIR/index.html"
+    [ ! -e "$TEST_TEMP_DIR/var/www/map/bar" ]
+}
+
+@test "invalid remote listing prevents publishing either shared file" {
+    prepare_upload foo
+    echo 'broken' > "$TEST_TEMP_DIR/remote"
+    run bash "$UPLOAD" foo --keep-existing
+    [ "$status" -ne 0 ]
+    [ ! -e "$TEST_TEMP_DIR/world_manifest.json" ]
+    [ ! -e "$TEST_TEMP_DIR/index.html" ]
 }

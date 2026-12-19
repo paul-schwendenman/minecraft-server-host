@@ -18,8 +18,8 @@ variables {
 run "legacy" {
   command = plan
   assert {
-    condition     = length(aws_security_group.minecraft.ingress) == 4 && !aws_instance.minecraft.user_data_replace_on_change
-    error_message = "Unmigrated stacks must keep their existing ingress and lifecycle."
+    condition     = length(aws_security_group.minecraft.ingress) == 4 && aws_instance.minecraft.user_data_replace_on_change
+    error_message = "Returning to legacy must restore web ingress and reprovision the host."
   }
 }
 

@@ -75,8 +75,8 @@ resource "aws_instance" "minecraft" {
     instance_metadata_tags = "enabled"
   }
 
-  # Cloud-init runs once. A mode change must provision a new root volume.
-  user_data_replace_on_change = var.map_build_mode != null
+  # Cloud-init runs once. Even a return to legacy mode must provision a new root volume.
+  user_data_replace_on_change = true
 
   lifecycle {
     precondition {
