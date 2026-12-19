@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/paul/minecraftctl/pkg/chunks"
 	"github.com/paul/minecraftctl/pkg/config"
 	"github.com/paul/minecraftctl/pkg/lock"
 	"github.com/rs/zerolog/log"
@@ -159,8 +160,8 @@ func (b *Builder) runPlan(p MapPlan, opts BuildOptions) error {
 	}
 
 	// Verify dimension exists
-	if _, ok := findRegionDir(worldDir, mapDef.Dimension); !ok {
-		return fmt.Errorf("dimension %s has no region data", mapDef.Dimension)
+	if err := chunks.CheckRegionDir(worldDir, mapDef.Dimension); err != nil {
+		return err
 	}
 
 	// Determine zoom levels

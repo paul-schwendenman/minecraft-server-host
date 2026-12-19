@@ -116,3 +116,37 @@ func TestInterruptedFormatChangeIsFinishedByNextBuild(t *testing.T) {
 		t.Error("format change marker still exists after the retry")
 	}
 }
+
+// Only an absent dimension is skipped: one that can't be read fails, even
+// with a manifest that would otherwise make the map look up to date
+func TestBuildFailsOnUnreadableDimension(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	fakeUnmined(t, false)
+	for _, dir := range []string{"DIM-1", filepath.Join("dimensions", "minecraft", "the_nether")} {
+		b, worldMaps := buildFixture(t, "maps:\n  - name: nether\n    dimension: nether\n  - name: overworld\n    dimension: overworld\n")
+		nether := filepath.Join(b.worldsDir, "w", "world", dir)
+		if err := os.MkdirAll(filepath.Join(nether, "region"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		opts := BuildOptions{WorldName: "w", NoLock: true}
+		if err := b.Build(opts); err != nil {
+			t.Fatalf("%s: first Build() = %v", dir, err)
+		}
+		if err := os.RemoveAll(filepath.Join(worldMaps, "overworld")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(nether, 0); err != nil {
+			t.Fatal(err)
+		}
+		err := b.Build(opts)
+		_ = os.Chmod(nether, 0755) // so TempDir can be removed
+		if err == nil || !strings.Contains(err.Error(), "permission denied") {
+			t.Errorf("%s: Build() = %v, want a permission error", dir, err)
+		}
+		if !exists(filepath.Join(worldMaps, "overworld", "manifest.json")) {
+			t.Errorf("%s: overworld wasn't built after the nether failed", dir)
+		}
+	}
+}

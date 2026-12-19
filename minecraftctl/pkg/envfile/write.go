@@ -22,6 +22,13 @@ func SetKey(path, key, value string) error {
 	if strings.ContainsAny(value, "\r\n") {
 		return fmt.Errorf("value for %s contains a newline", key)
 	}
+	// Renaming over a symlink would leave its target unchanged, and
+	// /etc/minecraft.env links to the copy on the data volume, which is the
+	// one that outlives the instance
+	path, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return fmt.Errorf("failed to resolve env file path: %w", err)
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("failed to read env file: %w", err)
@@ -92,17 +99,8 @@ func Backup(path, bakPath string) error {
 
 // writeAtomic writes data to a temp file next to path and renames it over
 // path. With like, the file gets like's mode and owner, otherwise mode 0600.
-// A symlink at path is followed, since renaming over it would leave its target
-// unchanged: /etc/minecraft.env links to the copy on the data volume, which is
-// the one that outlives the instance.
+// A symlink at path is itself replaced, not followed.
 func writeAtomic(path string, data []byte, like os.FileInfo) error {
-	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
-		target, err := filepath.EvalSymlinks(path)
-		if err != nil {
-			return fmt.Errorf("failed to resolve symlink %s: %w", path, err)
-		}
-		path = target
-	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
 	if err != nil {
 		return fmt.Errorf("failed to create temp file: %w", err)

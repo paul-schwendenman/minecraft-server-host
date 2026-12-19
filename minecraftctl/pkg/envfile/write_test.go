@@ -136,3 +136,28 @@ func TestSetKeyFollowsSymlink(t *testing.T) {
 		t.Errorf("target mode = %v, %v, want 0640", info.Mode(), err)
 	}
 }
+
+// A backup path that links back to the env file must still end up as an
+// independent copy
+func TestBackupReplacesSymlink(t *testing.T) {
+	dir := t.TempDir()
+	path, bak := filepath.Join(dir, "env"), filepath.Join(dir, "env.bak")
+	if err := os.WriteFile(path, []byte("RESTIC_PASSWORD=old\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(path, bak); err != nil {
+		t.Fatal(err)
+	}
+	if err := Backup(path, bak); err != nil {
+		t.Fatalf("Backup() = %v", err)
+	}
+	if err := SetKey(path, "RESTIC_PASSWORD", "new"); err != nil {
+		t.Fatalf("SetKey() = %v", err)
+	}
+	if info, err := os.Lstat(bak); err != nil || !info.Mode().IsRegular() {
+		t.Errorf("backup is not a regular file: %v, %v", info, err)
+	}
+	if got, _ := os.ReadFile(bak); string(got) != "RESTIC_PASSWORD=old\n" {
+		t.Errorf("backup = %q, want the old password", got)
+	}
+}

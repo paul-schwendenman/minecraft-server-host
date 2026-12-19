@@ -4,7 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -303,7 +305,8 @@ func planMap(mapDef config.MapDefinition, defaults config.MapDefaults, worldDir,
 	// dimension without data isn't a failure, unless the map was asked for by
 	// name or the dimension is the overworld (always there) or an unknown one
 	overworld := mapDef.Dimension == "overworld" || mapDef.Dimension == "0"
-	if _, ok := findRegionDir(worldDir, mapDef.Dimension); !ok && opts.MapName == "" &&
+	dirErr := chunks.CheckRegionDir(worldDir, mapDef.Dimension)
+	if errors.Is(dirErr, fs.ErrNotExist) && opts.MapName == "" &&
 		!overworld && chunks.KnownDimension(mapDef.Dimension) {
 		return MapPlan{
 			Map:       mapDef.Name,
@@ -330,6 +333,11 @@ func planMap(mapDef config.MapDefinition, defaults config.MapDefaults, worldDir,
 	var regionMtime int64
 	var changedRegions int
 	bounds, regionErr := mapRegionBounds(mapDef)
+	if regionErr == nil {
+		// Planned as a render, so the build reports this map as failed
+		// instead of finding no changed regions and calling it up to date
+		regionErr = dirErr
+	}
 	if regionErr == nil {
 		regionDir, _ := findRegionDir(worldDir, mapDef.Dimension)
 		regionMtime, changedRegions, regionErr = regionChanges(regionDir, bounds, since)
