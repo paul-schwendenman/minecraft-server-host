@@ -7,6 +7,7 @@ This document describes all GitHub Actions workflows in this repository.
 | Workflow | Trigger | Purpose |
 |----------|---------|---------|
 | [Packer Build](#packer-build) | Push to master, minecraftctl release, manual | Builds AMIs for EC2 instances |
+| [Map builder smoke test](#map-builder-smoke-test) | Push to master, manual | Tests the builder and renders a fixture offline |
 | [Deploy Lambdas](#deploy-lambdas) | Push to master, manual | Builds and deploys Lambda functions |
 | [Deploy Worlds App](#deploy-worlds-app) | Push to master, manual | Builds and deploys Worlds UI to S3/CloudFront |
 | [Deploy Manager App](#deploy-manager-app) | Push to master, manual | Builds and deploys Manager UI (legacy) |
@@ -54,6 +55,22 @@ A push or manual run skips the minecraft AMI while `minecraftctl/` has changes n
 | `build_minecraft` | `true` | Build the minecraft AMI |
 
 **AWS Authentication:** Uses OIDC. See [github-actions-aws-oidc.md](github-actions-aws-oidc.md).
+
+### Map builder smoke test
+
+[Map builder workflow](../.github/workflows/map-builder.yml) runs on manual dispatch
+and on pushes to `master` that change any of the following paths.
+
+- `map-builder/**` or `minecraftctl/**`
+- `packer/unmined.auto.pkrvars.hcl` or `scripts/unmined-artifact.sh`
+- `.github/workflows/map-builder.yml`
+
+The job runs the Python unit tests and builds the Linux AMD64 image. It uses
+AWS OIDC with read access limited to the pinned uNmINeD artifacts in S3.
+With networking disabled, the container restores a local Restic snapshot,
+renders and exports a synthetic world, and checks that the local shutdown
+commands omit an unrendered manual map. The workflow publishes no images or
+maps. See the [local test instructions](../map-builder/README.md).
 
 ### Deploy Lambdas
 

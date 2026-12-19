@@ -36,6 +36,7 @@ make deploy                  # Deploy lambdas + UI to AWS (manual)
 | Subproject | Command |
 |------------|---------|
 | minecraftctl | `cd minecraftctl && go test ./...` |
+| map-builder | `python3 -B -m unittest discover -s map-builder` from the repo root. See [map-builder/README.md](map-builder/README.md) for the Docker smoke test. |
 | lambda/* | `cd lambda/<name> && uv run pytest tests/ -v` |
 | minecraft-ui | `cd minecraft-ui && pnpm -r test` |
 | packer | `cd packer && bats tests/*.bats` |
@@ -71,10 +72,11 @@ Lambdas and UI apps auto-deploy to test on push to `master`; prod is a manual ru
   - `worlds/` - Map manifest API (reads from S3, enriches with preview URLs)
 - `minecraft-ui/` - pnpm monorepo with Svelte 5 apps (`@minecraft/*` packages)
 - `minecraftctl/` - Go CLI for server-side world/map management (see `minecraftctl/CLAUDE.md`)
+- `map-builder/` - Off-box renderer that restores Restic snapshots and runs minecraftctl and uNmINeD in a container. Automatic test builds run on Fargate Spot.
 - `packer/` - AMI builds: base.pkr.hcl (foundation) → minecraft.pkr.hcl (server)
 - `infra/` - Terraform infrastructure (see `infra/README.md`)
   - `test/` and `prod/` environments with separate VPCs
-  - `modules/` - Shared: networking, s3_buckets, ec2_role, mc_stack, api_lambda, web_ui, acm_certificate, dns_records
+  - `modules/` - Shared: networking, s3_buckets, ec2_role, mc_stack, map_builder, api_lambda, web_ui, acm_certificate, dns_records
 
 ## Agent Usage
 
