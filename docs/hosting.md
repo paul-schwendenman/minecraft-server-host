@@ -20,7 +20,7 @@ executions, private ECR image storage and separate S3 test output.
 
 ## Prepare your account
 
-The [test stack](../infra/test/main.tf) is a working example for a specific account. It creates billable resources. For a local demo, [run Worlds with sample data](../README.md#run-the-web-app-locally).
+The [test stack](../infra/test/main.tf) is an example to customize for your account. It creates billable resources. For a local demo, [run Worlds with sample data](../README.md#run-the-web-app-locally).
 
 With Git installed, clone the repository before editing the example.
 
@@ -38,13 +38,13 @@ cd minecraft-server-host
 
 The checked-in [test configuration](../infra/test/map_builder.tf) enables
 automatic builds for `default`. It writes to `map-builder-test/automatic/`.
-The game host still publishes the live maps.
+With the default timer configuration, the game host publishes the live maps.
 
 For a fresh account, set `enabled = false` in the module's `automatic` block
-before the first apply. Remove `legacy_config_snapshot`, which refers to a
-backup in the original test account. Disabling the trigger still provisions
-the builder resources. To omit the trial entirely, remove
-`infra/test/map_builder.tf` from your copy before deploying.
+before the first apply. Remove `legacy_config_snapshot` unless you have a
+retained `all` snapshot in your own repository to supply missing map settings.
+Disabling the trigger still provisions the builder resources. To omit the
+trial entirely, remove `infra/test/map_builder.tf` from your copy before deploying.
 
 ## Decide who can play and who can run the server
 

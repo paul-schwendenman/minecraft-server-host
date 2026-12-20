@@ -382,7 +382,7 @@ doesn't retry until the tag changes again.
 
 Every jar is present in `/opt/minecraft/jars/`. Every world has a
 `map-config.yml` and a published map, so all five are in
-`s3://minecraft-prod-maps/maps/world_manifest.json`.
+`s3://<maps-bucket>/maps/world_manifest.json`.
 
 ## Before switching to an old world
 

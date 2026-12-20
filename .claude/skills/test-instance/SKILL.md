@@ -10,8 +10,9 @@ behave. This does: put the branch's scripts and minecraftctl on the test
 instance, then check the behaviour the PR changes. Background and the reasons
 behind each step are in `docs/test-instance.md`.
 
-Never prod: everything here targets `test.minecraft.paulandsierra.com`
-(instance tag `Name=minecraft-test-server`, us-east-2, `AWS_PROFILE=minecraft`).
+Only target the test instance. Set `TEST_HOST` to the test DNS name from
+`infra/test/main.tf` and `SSH_KEY` to your test key path. Verify that the
+profile, region and instance tag below match your test environment.
 
 ## 1. Plan the checks first
 
@@ -48,7 +49,7 @@ The host key changes with every AMI. Wait for DNS to show `$IP`, then compare
 the SSHFP record with the live key before trusting it:
 
 ```bash
-H=test.minecraft.paulandsierra.com
+H=${TEST_HOST:?Set the test hostname}
 # ed25519 (4) + SHA-256 (2) record; dig splits the hex, and ssh-keygen drops
 # the base64 padding. No awk $N fields: skill arguments replace those.
 echo "SHA256:$(dig +short SSHFP $H | grep '^4 2 ' | cut -d' ' -f3- | tr -d ' ' | xxd -r -p | base64 | tr -d =)"
@@ -61,10 +62,10 @@ an interactive SSH session (one with a pty) counts. Run this in the background
 and remember its task id:
 
 ```bash
-ssh -tt -i ~/.ssh/minecraft-packer.pem -o ServerAliveInterval=30 ubuntu@$H 'sleep 5400' >/dev/null 2>&1
+ssh -tt -i "${SSH_KEY:?}" -o ServerAliveInterval=30 ubuntu@$H 'sleep 5400' >/dev/null 2>&1
 ```
 
-Use `S="ssh -i ~/.ssh/minecraft-packer.pem -o BatchMode=yes -o LogLevel=ERROR ubuntu@$H"`
+Use `S="ssh -i $SSH_KEY -o BatchMode=yes -o LogLevel=ERROR ubuntu@$H"`
 for every other command.
 
 ## 3. Look before provisioning
@@ -94,6 +95,7 @@ passing the install scripts from step 1 and the runtime refreshes as `after`:
 
 ```bash
 cd packer && packer build \
+  -var "host=${TEST_HOST:?}" -var "private_key=${SSH_KEY:?}" \
   -var "repo=$(git rev-parse --show-toplevel)" \
   -var "minecraftctl=$SCRATCH/minecraftctl" \
   -var 'install_scripts=["minecraft/install_minecraft_service.sh","minecraft/install_autoshutdown.sh"]' \

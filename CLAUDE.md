@@ -11,7 +11,7 @@ On-demand Minecraft server infrastructure on AWS. Web app controls EC2 instances
 This project uses **asdf** for version management. Ensure shims are in PATH:
 
 ```bash
-export PATH="/Users/paul/.asdf/shims:$PATH"
+export PATH="$HOME/.asdf/shims:$PATH"
 ```
 
 Tools managed: go, node, python, terraform, packer

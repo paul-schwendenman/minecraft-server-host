@@ -137,8 +137,8 @@ instructions available for hosts still using the legacy configuration.
 - [ ] [Moving worlds](../moving-worlds.md) — explain how to request and verify the first render and upload after a move.
 - [ ] [Production debugging](../../.claude/skills/prod-debug/SKILL.md) — point operators to the active publisher's logs and retry procedure.
 - [ ] [TODO](../todo.md) — reassess `map build now --upload` separately from progress reporting now that shutdown can upload.
-- [ ] [Project overview](../../README.md) — update the architecture diagram to show the live map publisher.
-- [ ] [Infrastructure guide](../../infra/README.md) — document the deployed test and production modes and retire completed migration steps.
+- [ ] [Project overview](../../README.md) — update the off-box output destination once the builder supports live publication.
+- [ ] [Infrastructure guide](../../infra/README.md) — document how to select the live publisher and retire completed migration steps.
 
 ## First reuse experiment (2026-12-18)
 

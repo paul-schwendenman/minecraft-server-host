@@ -18,7 +18,7 @@ Outstanding work, roughly in priority order. Details live in the linked plans.
 
 - [ ] **Map render times in the UI**: `minecraftctl map manifest` sets each map's `last_rendered` to "now" every time it runs (`pkg/maps/manifest_builder.go`), while `last_rendered_epoch` is carried forward from the build, so the text field means "manifest written", not "rendered" (on 2026-11-03 the overworld said 06:01:30 but finished rendering at 05:50:54). Builds only read the epoch, so nothing breaks yet. Carry the previous `last_rendered` forward (empty for a map that has never been built) and make the world-level value the newest map's render time. Then check that the worlds lambda passes it through and show it in the UI (`WorldDetail.last_rendered` is declared in `minecraft-ui/libs/data/src/lib/types/worlds.ts` but never displayed). Decide between one time per map and one per world: builds skip unchanged maps, so they can differ a lot.
 
-- [ ] **Review world log retention**: restic excludes `logs/` and `crash-reports/` for every world, so server logs only live on the data volume. (`old`'s history is already in the pre-rewrite sync at `s3://minecraft-backup-001/logs/`; nothing more to save there.) Decide how to keep logs going forward: include them in `backup create all`, or archive them separately.
+- [ ] **Review world log retention**: restic excludes `logs/` and `crash-reports/` for every world, so server logs only live on the data volume. (`old`'s history is already in the pre-rewrite sync at the legacy backup bucket’s `logs/` prefix; nothing more to save there.) Decide how to keep logs going forward: include them in `backup create all`, or archive them separately.
 
 - [ ] **Verify the 2026-12-18 fixes on test** (needs the branch on the test instance):
   - [ ] `map build now` with one failing map: the others still build, it exits 1 naming the failed one, and the unit skips the manifests and upload. A nether or end with no region data yet is skipped, not failed.
@@ -39,7 +39,7 @@ Outstanding work, roughly in priority order. Details live in the linked plans.
 
 ## Housekeeping
 
-- [ ] Delete `old` from test once you're happy with it on prod. Snapshots `b75cdcd0` (world) and `00ccb5fe` (all) are in `minecraft-prod-backups` (2026-09-24).
+- [ ] Delete `old` from test once you're happy with it on prod. Snapshots `b75cdcd0` (world) and `00ccb5fe` (all) are in the production backup bucket (2026-09-24).
 
 - [ ] Decide what to do with the unmerged, local-only branches: `replace-map-viewer` (5 commits), `testing-backup` (16), `backup/minecraftctl-todos-wip` (10).
 - [ ] Pin the packer version in CI. check against the other versions in tool-versions too like terraform

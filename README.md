@@ -26,13 +26,13 @@ flowchart LR
 
 ## Between game nights
 
-**Plan the next build.** Open the last published map in a browser while the game server is off. Scout a route, find a building site, or revisit an old world. The maps are snapshots, so new builds appear after the next map export.
+**Plan the next build.** Publish maps to S3 so your group can browse them even while the game server is off. Scout a route, find a building site, or revisit an old world. The maps are snapshots, so new builds appear after the next map export.
 
 ![Overworld map viewer showing a village by the water](docs/map-viewer.png)
 
 *The viewer here uses a static sample. A deployed server loads the interactive uNmINeD export.*
 
-**Spend less time running an empty server.** A timer checks every five minutes. With a world running, two consecutive empty checks normally stop the instance about five to ten minutes after the last player leaves. Storage and other AWS charges can continue while EC2 is stopped.
+**Spend less time running an empty server.** A timer checks every five minutes. With a world running, two consecutive empty checks normally stop the instance about five to ten minutes after the last player leaves. If you render maps at shutdown, EC2 stays on until the job finishes and the next idle check runs. Storage and other AWS charges can continue while EC2 is stopped.
 
 ## What does it cost?
 
@@ -54,10 +54,33 @@ flowchart TD
     Control -->|Manage instance| EC2[Minecraft on EC2]
     Details -->|Ping server| EC2
     Client[Minecraft client] -->|Play| EC2
-    EC2 -->|Publish maps| S3
+    EC2 -->|Back up worlds| Backups[(S3 backups)]
+    EC2 -.->|Publish local maps| S3
 ```
 
 On the host, systemd runs Minecraft and schedules idle checks. [minecraftctl](minecraftctl/README.md) manages worlds, sends RCON commands, and builds static maps with uNmINeD.
+
+### Choose how to build maps
+
+Maps are optional. The same server image supports all three [Terraform map modes](infra/README.md#map-builds-on-the-game-host). Dashed arrows show optional paths.
+
+```mermaid
+flowchart TD
+    Idle["Idle checks stop Minecraft"] --> Backup["Save world and run backup hook"]
+    Backup -.->|shutdown| Local["Render on the game host"]
+    Local -.->|Serve while the host is on| Caddy["Caddy"]
+    Local -.->|Upload| Maps[("S3 live maps")]
+    Backup -.->|offbox| Stop["EC2 stops"]
+    Stop --> Events["EventBridge"] --> Workflow["Step Functions"]
+    Workflow --> Task["Fargate Spot restores the backup and renders"]
+    Task --> Trial[("S3 isolated test output")]
+```
+
+- **`shutdown`** renders after Minecraft stops during managed idle shutdown. You can keep the files locally, serve them with Caddy, upload them to S3, or do both. A direct EC2 stop bypasses this job.
+- **`offbox`** leaves rendering to a separate builder. The [Fargate example](map-builder/README.md#automatic-trial) writes to an isolated test prefix. Selecting this mode alone stops updates to the maps in the web app.
+- **`disabled`** skips automatic map work on the host. World backups continue. Leave any separate builder trigger disabled too.
+
+Omit `map_build_mode` to retain the original timer-based builds and uploads. The [hosting guide](docs/hosting.md#prepare-the-optional-map-trial) explains how to try the separate builder alongside them.
 
 > **Operator tip** If RCON fails to report the player count, the idle check treats the server as empty. If the server stops during play, check `journalctl -t autoshutdown` for timeouts or authentication errors.
 

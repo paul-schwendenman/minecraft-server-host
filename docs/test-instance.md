@@ -14,7 +14,7 @@ and a stop sent while a world was still booting was lost, hanging the stop for
 
 ## How it works
 
-The test instance (`test.minecraft.paulandsierra.com`) runs the current AMI.
+Set `TEST_HOST` to your test DNS name (for example, `test.minecraft.example.com`) and `SSH_KEY` to the absolute path of its SSH key.
 Instead of baking a new AMI, the branch is copied onto it over SSH with
 Packer's null builder:
 
@@ -41,7 +41,7 @@ puts it back.
    `infra/test/main.tf`.
 3. **Check the host key** against the SSHFP record before trusting it; it
    changes with every AMI:
-   `dig +short SSHFP test.minecraft.paulandsierra.com | grep '^4 2 ' | cut -d' ' -f3- | tr -d ' ' | xxd -r -p | base64 | tr -d =`
+   `dig +short SSHFP "$TEST_HOST" | grep '^4 2 ' | cut -d' ' -f3- | tr -d ' ' | xxd -r -p | base64 | tr -d =`
    should match the SHA256 fingerprint `ssh-keyscan ... | ssh-keygen -lf -`
    prints.
 4. **Hold off autoshutdown** with an interactive session
@@ -55,6 +55,7 @@ puts it back.
    ```bash
    GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o /tmp/mc/minecraftctl ./cmd/minecraftctl   # in minecraftctl/
    packer build \
+     -var "host=${TEST_HOST:?}" -var "private_key=${SSH_KEY:?}" \
      -var "repo=$(git rev-parse --show-toplevel)" \
      -var "minecraftctl=/tmp/mc/minecraftctl" \
      -var 'install_scripts=["minecraft/install_minecraft_service.sh"]' \

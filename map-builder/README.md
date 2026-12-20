@@ -1,14 +1,15 @@
 # Map builder
 
 This is the isolated test stage of the [off-box plan](../docs/plans/offbox-map-builder.md).
-One invocation renders a single pinned world snapshot from scratch. It runs as
+A manual run renders one pinned world snapshot. Automatic runs check each configured world. It runs as
 UID 25565 and needs a writable home directory and sufficient temporary space
 for restic, the restored world and output. No game server or systemd is needed.
 
 ## Build and check
 
 From the repository root with Docker BuildKit and AWS read access to the
-artifact mirror, run the following on a Linux AMD64 Docker host.
+artifact mirror, export `ARTIFACTS_BUCKET` with your bucket name and run the
+following on a Linux AMD64 Docker host.
 
 ```sh
 AWS_PROFILE=minecraft AWS_DEFAULT_REGION=us-east-2 map-builder/build.sh
@@ -73,8 +74,7 @@ Use a private test destination. Keep **one writer per namespace**.
   The state is invalidated before the first payload write so a retry uploads
   all files. Manual namespaces have no distributed lock, automatic retry or cleanup.
 
-Production publication remains disabled. This image has no live-prefix
-switch.
+The image supports publication only to isolated test prefixes.
 
 ## Manual Fargate test
 
@@ -93,7 +93,7 @@ applying the test stack and pushing the matching image, run from the repo root.
 ```sh
 export AWS_PROFILE=minecraft AWS_DEFAULT_REGION=us-east-2
 terraform -chdir=infra/test output -json map_builder |
-  map-builder/run-test.sh default ef455941 webp-replay --all-snapshot --webp
+  map-builder/run-test.sh default "${SNAPSHOT_ID:?Set a retained all snapshot ID}" webp-replay --all-snapshot --webp
 ```
 
 If a targeted apply omitted the root output, obtain the same module value
@@ -154,9 +154,9 @@ owner's record. If ECS has forgotten an old task,
 the record must be at least five minutes old. Ambiguous status fails closed.
 
 Select by the newest timestamp with both the world tag and exact world path.
-Never roll back to an older world to obtain configuration. Test uses a pinned
-`all` snapshot for a missing map config only, and overrides the image format
-to WebP in scratch. Remove the fallback after per-world backups include the
+Never roll back to an older world to obtain configuration. For older backups, `legacy_config_snapshot` can supply a missing map config
+from a retained `all` snapshot. Set `webp = true` to override the image format
+in scratch. Remove the fallback after per-world backups include the
 config. If retention prunes that pinned snapshot before then, builds lacking
 config will fail.
 

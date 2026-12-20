@@ -241,8 +241,8 @@ Helper Scripts
 
 Usage
 -----
-- The base AMI needs a presigned URL into the ``minecraft-server-host-artifacts`` S3
-  bucket for the pinned unmined-cli build (version/hash come from
+- Export ``ARTIFACTS_BUCKET`` with your private S3 artifact bucket name.
+  The base AMI needs a presigned URL for the pinned unmined-cli build (version/hash come from
   ``unmined.auto.pkrvars.hcl``, kept current by the
   ``unmined-update`` GitHub Actions workflow — see
   ``docs/github-actions.md``). The build instance has no AWS credentials of
