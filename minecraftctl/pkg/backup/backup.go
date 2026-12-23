@@ -152,11 +152,7 @@ func (c *Config) command(runAs *Credential, args ...string) *exec.Cmd {
 	)
 	uid := os.Getuid()
 	if runAs != nil {
-		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{
-			Uid:    runAs.Uid,
-			Gid:    runAs.Gid,
-			Groups: runAs.Groups,
-		}}
+		cmd.SysProcAttr = runAs.processAttrs()
 		uid = int(runAs.Uid)
 		// sudo leaves HOME as root's, which restic can't use as runAs
 		env = append(env, "HOME="+runAs.Home)
@@ -166,6 +162,15 @@ func (c *Config) command(runAs *Credential, args ...string) *exec.Cmd {
 	}
 	cmd.Env = env
 	return cmd
+}
+
+// Check access under the same credentials as restic, even when invoked via sudo.
+func (c *Config) readableConfig(path string) error {
+	cmd := exec.Command("/bin/test", "-r", path)
+	if c.RunAs != nil {
+		cmd.SysProcAttr = c.RunAs.processAttrs()
+	}
+	return cmd.Run()
 }
 
 // ownedBy reports whether path is a directory owned by uid
@@ -257,6 +262,24 @@ func (c *Config) Create(world string) error {
 	}
 
 	args := backupArgs(backupPath, tag)
+	if tag != "all" {
+		configPath := filepath.Join(filepath.Dir(backupPath), "map-config.yml")
+		info, err := os.Lstat(configPath)
+		switch {
+		case os.IsNotExist(err):
+			// Worlds without maps still get a normal backup.
+		case err != nil:
+			log.Warn().Err(err).Str("path", configPath).Msg("skipping inaccessible map config")
+		case info.Mode().IsRegular():
+			if err := c.readableConfig(configPath); err != nil {
+				log.Warn().Err(err).Str("path", configPath).Msg("skipping unreadable map config")
+			} else {
+				args = append(args, configPath)
+			}
+		default:
+			fmt.Printf("Skipping non-regular map config %s\n", configPath)
+		}
+	}
 	if tag == "all" {
 		// Caddy's TLS certificates: re-issued if lost, and only readable by
 		// the caddy user, so including them makes every `all` backup fail
@@ -376,7 +399,9 @@ func RemapOwners(root, skip string, from []uint32, uid, gid uint32) error {
 
 // pruneArgs are the restic arguments for Prune
 func pruneArgs(dryRun bool) []string {
+	// A world's tag stays stable when map-config.yml is added or removed.
 	args := []string{"forget",
+		"--group-by", "host,tags",
 		"--keep-daily", "7",
 		"--keep-weekly", "4",
 		"--keep-monthly", "3",

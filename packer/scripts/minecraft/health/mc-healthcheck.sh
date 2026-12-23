@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ -r /etc/minecraft-maps.env ]]; then
+  source /etc/minecraft-maps.env
+fi
 echo "=== Minecraft Server Health Check ==="
+echo "Map mode: ${MC_MAP_BUILD_MODE:-legacy}"
 
 # 1. World services ------------------------------------------------------------
 echo "[*] Checking Minecraft services..."
@@ -21,11 +25,13 @@ else
 fi
 
 # 2. Caddy --------------------------------------------------------------------
-echo "[*] Checking Caddy..."
-if systemctl is-active --quiet caddy; then
-    echo "  ✔ Caddy is active"
-else
-    echo "  ✘ Caddy inactive"
+if [[ ${MC_SERVE_LOCAL_MAPS:-true} == true ]]; then
+  echo "[*] Checking Caddy..."
+  if systemctl is-active --quiet caddy; then
+      echo "  ✔ Caddy is active"
+  else
+      echo "  ✘ Caddy inactive"
+  fi
 fi
 
 # 3. Autoshutdown timer --------------------------------------------------------
@@ -54,20 +60,24 @@ else
 fi
 
 # 5. Map build timers ---------------------------------------------------------
-echo "[*] Checking map build timers..."
-BUILD_TIMERS=$(systemctl list-timers --all --no-legend | grep minecraft-map-build || true)
-if [[ -n "$BUILD_TIMERS" ]]; then
-    echo "$BUILD_TIMERS" | while read -r line; do echo "  $line"; done
-else
-    echo "  (no map build timers active)"
+if [[ -z ${MC_MAP_BUILD_MODE:-} ]]; then
+  echo "[*] Checking map build timers..."
+  BUILD_TIMERS=$(systemctl list-timers --all --no-legend | grep minecraft-map-build || true)
+  if [[ -n "$BUILD_TIMERS" ]]; then
+      echo "$BUILD_TIMERS" | while read -r line; do echo "  $line"; done
+  else
+      echo "  (no map build timers active)"
+  fi
 fi
 
 # 6. Symlink + directories -----------------------------------------------------
-echo "[*] Checking map symlink..."
-if [[ -L /var/www/map ]]; then
-    echo "  ✔ /var/www/map → $(readlink -f /var/www/map)"
-else
-    echo "  ✘ /var/www/map missing or not symlink"
+if [[ ${MC_MAP_BUILD_MODE:-shutdown} == shutdown ]]; then
+  echo "[*] Checking map symlink..."
+  if [[ -L /var/www/map ]]; then
+      echo "  ✔ /var/www/map → $(readlink -f /var/www/map)"
+  else
+      echo "  ✘ /var/www/map missing or not symlink"
+  fi
 fi
 
 # 7. Listening ports -----------------------------------------------------------
@@ -97,11 +107,13 @@ fi
 
 # 9. Backups -------------------------------------------------------------
 echo "[*] Checking backup timers..."
-MAP_BACKUP_TIMERS=$(systemctl list-timers --all --no-legend | grep minecraft-map-backup || true)
-if [[ -n "$MAP_BACKUP_TIMERS" ]]; then
-    echo "$MAP_BACKUP_TIMERS" | while read -r line; do echo "  $line"; done
-else
-    echo "  ⚠️ No map backup timers active"
+if [[ -z ${MC_MAP_BUILD_MODE:-} ]]; then
+  MAP_BACKUP_TIMERS=$(systemctl list-timers --all --no-legend | grep minecraft-map-backup || true)
+  if [[ -n "$MAP_BACKUP_TIMERS" ]]; then
+      echo "$MAP_BACKUP_TIMERS" | while read -r line; do echo "  $line"; done
+  else
+      echo "  ⚠️ No map backup timers active"
+  fi
 fi
 
 WORLD_BACKUP_TIMERS=$(systemctl list-timers --all --no-legend | grep minecraft-world-backup || true)
@@ -132,14 +144,18 @@ else
 fi
 
 # 11. CLI Tools ----------------------------------------------------------
-for bin in minecraftctl aws java caddy restic; do
+tools=(minecraftctl aws java restic)
+if [[ ${MC_SERVE_LOCAL_MAPS:-true} == true ]]; then tools+=(caddy); fi
+for bin in "${tools[@]}"; do
   if command -v "$bin" >/dev/null 2>&1; then
     echo "  ✔ $bin installed"
   else
     echo "  ✘ $bin missing"
   fi
 done
-[[ -x /opt/unmined/unmined-cli ]] && echo "  ✔ uNmINeD installed" || echo "  ✘ uNmINeD missing"
+if [[ ${MC_MAP_BUILD_MODE:-shutdown} == shutdown ]]; then
+    [[ -x /opt/unmined/unmined-cli ]] && echo "  ✔ uNmINeD installed" || echo "  ✘ uNmINeD missing"
+fi
 
 # 12. Disk usage ---------------------------------------------------------
 echo "[*] Checking disk usage..."

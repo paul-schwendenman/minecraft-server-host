@@ -14,9 +14,13 @@ The same three items total **$22.03** at 730 hours. Stopping EC2 saves about **$
 
 This subtotal excludes domain registration, Route 53, image builds and snapshots, S3 maps and backups, traffic, CloudFront, API Gateway, Lambda, logs, surplus CPU credits and taxes. Check your region and expected usage in the [AWS Pricing Calculator](https://calculator.aws/) before deploying.
 
+The [test map builder](../infra/test/map_builder.tf) also adds costs outside
+this subtotal. Budget for Fargate Spot tasks after EC2 stops, Step Functions
+executions, private ECR image storage and separate S3 test output.
+
 ## Prepare your account
 
-The [test stack](../infra/test/main.tf) is a working example for a specific account. It creates billable resources. For a local demo, [run Worlds with sample data](../README.md#run-the-web-app-locally).
+The [test stack](../infra/test/main.tf) is an example to customize for your account. It creates billable resources. For a local demo, [run Worlds with sample data](../README.md#run-the-web-app-locally).
 
 With Git installed, clone the repository before editing the example.
 
@@ -29,6 +33,18 @@ cd minecraft-server-host
 2. Configure an AWS profile named `minecraft`. The examples use Ohio (`us-east-2`) for the server and Virginia (`us-east-1`) for CloudFront certificates.
 3. In `infra/test/main.tf`, replace the Route 53 zone with a public zone you control. Set the S3 module's name to a globally unique prefix. Replace the SSH source address with your own administrator CIDR and select an existing EC2 key pair in Ohio.
 4. Store a strong restic password in your secret manager. Terraform prompts for it during planning. Keep a recovery copy separate from the host. Protect Terraform state and saved plans because they can contain secrets.
+
+### Prepare the optional map trial
+
+The checked-in [test configuration](../infra/test/map_builder.tf) enables
+automatic builds for `default`. It writes to `map-builder-test/automatic/`.
+With the default timer configuration, the game host publishes the live maps.
+
+For a fresh account, set `enabled = false` in the module's `automatic` block
+before the first apply. Remove `legacy_config_snapshot` unless you have a
+retained `all` snapshot in your own repository to supply missing map settings.
+Disabling the trigger still provisions the builder resources. To omit the
+trial entirely, remove `infra/test/map_builder.tf` from your copy before deploying.
 
 ## Decide who can play and who can run the server
 
@@ -89,6 +105,27 @@ Review the selected AMI, DNS records, public access, storage and estimated costs
 ```sh
 terraform -chdir=infra/test apply
 ```
+
+If you kept the trial, the first apply creates an empty private ECR repository.
+Install Docker and jq, then build and push the exact image tag from Terraform.
+Run from the repository root with `ARTIFACTS_BUCKET` exported.
+
+```sh
+(
+  set -eu
+  image=$(terraform -chdir=infra/test output -json map_builder | jq -er .image)
+  registry=${image%%/*}
+  aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+  trap 'docker logout "$registry"' EXIT
+  map-builder/build.sh "$image"
+  docker push "$image"
+)
+```
+
+Confirm the configured worlds have per-world snapshots containing `world/`
+and `map-config.yml`. Follow the [automatic trial](../map-builder/README.md#automatic-trial)
+to test a manual execution. Then set `enabled = true` and review and apply
+the Terraform change to start builds on subsequent EC2 stops.
 
 Publish Worlds to the web app bucket for the maps site. The separate map export bucket holds game data. The legacy Manager site has its own [deployment workflow](../.github/workflows/manager-deploy.yml).
 

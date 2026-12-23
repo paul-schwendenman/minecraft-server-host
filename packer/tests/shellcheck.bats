@@ -157,3 +157,8 @@ setup() {
     echo "$output"
     [ "$status" -eq 0 ]
 }
+
+@test "shellcheck: idle render and Caddy configuration" {
+    shellcheck $SHELLCHECK_OPTS "${SCRIPTS_DIR}/minecraft/autoshutdown/minecraft-idle.sh" \
+        "${SCRIPTS_DIR}/minecraft/user-data/configure-caddy.sh"
+}

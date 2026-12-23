@@ -1,11 +1,10 @@
 # Moving a World Between Servers
 
-Runbook for copying a world from one environment to another (e.g. test → prod),
-giving it a map, and getting it into the destination's backups. Written from
-moving the original 1.16.4 world (`old`) from test to prod on 2026-09-24.
+Copy a world between environments, give it a map and include it in the
+destination's backups. Set `SSH_KEY` to the path of your private key and use your own AWS profile.
+The commands below assume the `minecraft` profile in `us-east-2`.
 
-Hosts are reached with `ssh -i ~/.ssh/minecraft-packer.pem ubuntu@<ip>`. Public
-IPs change on every start; look them up with:
+Connect with `ssh -i "$SSH_KEY" ubuntu@<ip>`. Look up the public IP after each start.
 
 ```bash
 AWS_PROFILE=minecraft AWS_REGION=us-east-2 aws ec2 describe-instances \
@@ -48,24 +47,25 @@ destination needs `minecraft_server_<version>.jar` for that world to start.
 
 ## 2. Copy via S3
 
-Test and prod each have their own backup bucket and restic password, so a
-snapshot from one can't be restored on the other. The EC2 roles can only reach
-their own env's buckets, so go through the **source** bucket and hand the
-destination a presigned URL. Traffic stays inside AWS (5.9 GB took a few
-minutes each way).
+Each environment has its own backup repository. Use the source host's
+backup bucket for the transfer and give the destination a presigned URL.
+Set `SOURCE_BUCKET` on the source host and your laptop, and `DEST_BUCKET`
+on your laptop, to the corresponding backup bucket names. Set `WORLD` to
+the world directory name on both machines. Use letters, digits, underscores
+and hyphens for the example commands.
 
-On the source host (world not running):
+Stop the world before copying it. Run the following on the source host.
 
 ```bash
-sudo tar -C /srv/minecraft-server -cpf - <world> | zstd -3 -T0 \
-  | aws s3 cp - s3://minecraft-test-backups/transfer/<world>.tar.zst --expected-size 7000000000
+sudo tar -C /srv/minecraft-server -cpf - "${WORLD:?}" | zstd -3 -T0 \
+  | aws s3 cp - "s3://${SOURCE_BUCKET:?}/transfer/${WORLD:?}.tar.zst"
 ```
 
-From your laptop, presign it and extract on the destination:
+From your laptop, set `DEST_HOST` to the destination hostname, presign the transfer and extract it on the destination.
 
 ```bash
-URL=$(AWS_PROFILE=minecraft aws s3 presign s3://minecraft-test-backups/transfer/<world>.tar.zst --expires-in 3600)
-ssh ... ubuntu@<dest> "test ! -e /srv/minecraft-server/<world> && \
+URL=$(AWS_PROFILE=minecraft aws s3 presign "s3://${SOURCE_BUCKET:?}/transfer/${WORLD:?}.tar.zst" --expires-in 3600)
+ssh -i "$SSH_KEY" "ubuntu@${DEST_HOST:?}" "test ! -e /srv/minecraft-server/${WORLD:?} && \
   curl -fsS '$URL' | zstd -d | sudo tar -C /srv/minecraft-server -xpf -"
 ```
 
@@ -76,7 +76,8 @@ Then check it and delete the transfer object:
 sudo du -sh /srv/minecraft-server/<world>
 sudo find /srv/minecraft-server/<world> ! -user minecraft | head   # expect nothing
 minecraftctl world list
-aws s3 rm s3://minecraft-test-backups/transfer/<world>.tar.zst
+# From your laptop with access to the source bucket
+aws s3 rm "s3://${SOURCE_BUCKET:?}/transfer/${WORLD:?}.tar.zst"
 ```
 
 **Why not attach the source EBS volume to the destination?** It means stopping
@@ -90,12 +91,15 @@ Two different backups, and you want both:
 
 | Command | Covers |
 |---|---|
-| `minecraftctl backup create <world>` | only `<world>/world/` (tag `<world>`) |
+| `minecraftctl backup create <world>` | `<world>/world/` and a readable, regular `<world>/map-config.yml` if present (tag `<world>`) |
 | `minecraftctl backup create all` | all of `/srv/minecraft-server` except logs, crash reports and `caddy/` (tag `all`) |
 
-Registered worlds get a daily per-world backup. **A world's `server.properties`,
-`ops.json`, `whitelist.json` and `map-config.yml` are only in `all` snapshots**,
-which run weekly. After a move, don't wait for the timers; run both:
+Registered worlds get a daily per-world backup. Older snapshots may lack
+`map-config.yml`. Check the snapshot before restoring over an existing world,
+since a newer snapshot can overwrite its map settings.
+
+Only the weekly `all` snapshots include `server.properties`, `ops.json` and
+`whitelist.json`. Run both backups after a move.
 
 ```bash
 sudo systemctl start --no-block minecraft-world-backup@<world>.service
@@ -108,7 +112,7 @@ Confirm the snapshot saved and reached S3:
 
 ```bash
 sudo -u minecraft minecraftctl backup list <world>
-aws s3 ls s3://minecraft-prod-backups/snapshots/      # from the laptop
+aws s3 ls "s3://${DEST_BUCKET:?}/snapshots/"      # from the laptop
 ```
 
 Both should exit 0. `caddy/` is left out because only the caddy user can read it;
@@ -129,9 +133,8 @@ sudo find . -name '*.mca' -size +4M | wc -l      # well-explored regions
 sudo find . -name '*.mca' -size -100k | wc -l    # thin trail regions
 ```
 
-`old` had 3,339 regions spanning ~68k × 66k blocks, but only ~700 over 4 MB, so
-the real work was ~3–4× `default` (289 regions), not 11×. uNmINeD only renders
-chunks that exist.
+A wide world can contain mostly empty regions. Check the number of dense
+regions as well as the total area when estimating the first render.
 
 Settings that worked for a large world (see [map-build-config.rst](map-build-config.rst)):
 
@@ -156,9 +159,7 @@ What to expect:
   map build**, including `default`, until it finishes.
 - Builds are incremental, and a map is skipped when no region file it covers has
   changed, so a first render is a one-time cost. An interrupted build picks up where it stopped.
-- Actual first render of `old` on a t3.medium (2026-09-24): 7 ranges in 27 min
-  (~4 min each), full overworld 58 min, nether 3 min, End 7 min. That's 1 h 36 min
-  wall-clock and ~3 h of CPU. The map upload that followed took another 11 min.
+- Allow time for both rendering and uploading. Large worlds can take hours.
 - A successful build through the service starts `minecraft-map-backup@<world>`,
   which uploads the map to S3 (and the site). `minecraftctl map build now` by hand
   doesn't upload.

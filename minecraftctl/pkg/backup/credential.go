@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os/user"
 	"strconv"
+	"syscall"
 )
 
 // Credential is a user to run restic as
@@ -49,4 +50,10 @@ func parseID(s string) (uint32, error) {
 		return 0, fmt.Errorf("invalid id %q: %w", s, err)
 	}
 	return uint32(id), nil
+}
+
+func (c *Credential) processAttrs() *syscall.SysProcAttr {
+	return &syscall.SysProcAttr{Credential: &syscall.Credential{
+		Uid: c.Uid, Gid: c.Gid, Groups: c.Groups,
+	}}
 }

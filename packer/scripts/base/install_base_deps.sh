@@ -118,6 +118,5 @@ sudo tee /etc/caddy/Caddyfile >/dev/null <<EOF
 }
 EOF
 
-sudo systemctl enable caddy
-sudo systemctl restart caddy
+sudo systemctl disable --now caddy
 

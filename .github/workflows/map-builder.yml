@@ -1,0 +1,38 @@
+name: Map builder smoke test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - 'map-builder/**'
+      - 'minecraftctl/**'
+      - 'packer/unmined.auto.pkrvars.hcl'
+      - 'scripts/unmined-artifact.sh'
+      - '.github/workflows/map-builder.yml'
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -B -m unittest discover -s map-builder
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-east-2
+          inline-session-policy: >-
+            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::minecraft-server-host-artifacts/tools/unmined-cli/*"}]}
+      - run: map-builder/build.sh
+      - name: Restore and render offline on native AMD64
+        run: |
+          docker run --rm --network none --platform linux/amd64 \
+            --tmpfs /srv:uid=25565,gid=25565 \
+            -v "$PWD/minecraftctl/testdata/default/world/level.dat:/fixture.dat:ro" \
+            -v "$PWD/map-builder/smoke.py:/smoke.py:ro" \
+            --entrypoint python3 minecraft-map-builder:local /smoke.py

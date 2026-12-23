@@ -10,6 +10,11 @@ manage one or more Minecraft worlds.
 Architecture Overview
 ---------------------
 
+The diagram shows a legacy host. The shared AMI ships with Caddy disabled.
+First boot enables it on legacy hosts or when ``shutdown`` mode has
+``serve_local_maps`` enabled. Explicit map modes disable the map timers
+and keep world backups active.
+
 ::
 
    +------------------+        +---------------------+
@@ -130,8 +135,8 @@ Systemd Units
   running prune can't hold up a world switch or poweroff. If it gives up, the
   world's daily timer backup catches up. The drop-in also sets
   ``TimeoutStopSec=5min``, which systemd applies to each stop command
-  separately. Maps aren't uploaded on stop; see ``minecraft-map-build@``
-  below.
+  separately. In shutdown mode, ``minecraft-idle.service`` handles the
+  optional upload after the stop completes.
 - **minecraft-active.service**: starts the world named by the ``ActiveWorld``
   tag at boot (see above).
 - **minecraft-world-watch.timer** / **.service**: every minute, switches
@@ -142,28 +147,35 @@ Systemd Units
   progress (it holds ``/run/minecraft-switch.lock``), or an open
   ``minecraftctl console`` (each holds ``/run/minecraft-console.lock``
   shared), skips shutdown.
-- **minecraft-map-build@.timer** / **.service**: renders a world's maps 5
+- **minecraft-idle.service**: in shutdown mode, the idle check starts this
+  job to stop the world, wait for its backup, render and optionally upload.
+  Starting a world cancels the job. The next idle check powers off once the
+  job finishes, fails or reaches its six-hour limit. Set ``IDLE_ACTION=stop``
+  in ``/etc/minecraft.env`` to leave the machine running with Minecraft stopped.
+  Inspect the job with ``journalctl -u minecraft-idle.service``.
+- **minecraft-map-build@.timer** / **.service** (legacy only): renders a world's maps 5
   minutes after the world starts, then every 15 minutes while it runs. The
   timer requires the world's ``minecraft@`` unit, so it's enabled per world but never started on its own.
   The service runs ``minecraftctl map build now <world> --schedule periodic``
   then ``minecraftctl map manifest <world> --update-index``. It builds only
   maps whose ``schedule`` in ``map-config.yml`` is ``periodic`` (the default).
   Each successful build starts ``minecraft-map-backup@`` to upload the maps.
-- **minecraft-map-backup@.timer** / **.service**: uploads a world's rendered
+- **minecraft-map-backup@.timer** / **.service** (legacy only): uploads a world's rendered
   maps to S3, after each build and twice a day.
 - **minecraft-world-backup@.timer** / **.service**: daily restic snapshot of
-  a world's ``world/`` directory. ``minecraft@.service`` also takes one when a
-  world stops. Snapshots are recorded under host ``minecraft`` rather than the
+  a world's ``world/`` directory and its readable, regular ``map-config.yml``
+  when present. The stop hook above uses the same backup command.
+  Snapshots are recorded under host ``minecraft`` rather than the
   instance's hostname, and the backup units share a restic cache in
   ``/var/cache/restic``.
 - **minecraft-world-backup.timer** / **.service**: weekly (Sunday 03:30)
   ``minecraftctl backup create`` of every world, which also covers the
-  configs a per-world backup misses. Enabled in the AMI.
+  other configs such as ``server.properties`` and ``ops.json``. Enabled in the AMI.
 - **minecraft-world-prune.timer** / **.service**: weekly (Sunday 04:00)
   ``minecraftctl backup prune``. Enabled in the AMI.
 - **minecraft-map-backup.timer**: a weekly upload of every world's maps.
   Installed but not enabled.
-- **minecraft-map-build-daily@.timer**: a daily map build, enabled per world
+- **minecraft-map-build-daily@.timer** (legacy only): a daily map build, enabled per world
   by ``world create`` / ``world register``. It runs
   ``minecraft-map-build-daily@.service``, which is the same as
   ``minecraft-map-build@.service`` but passes ``--schedule daily``, so it also
@@ -187,8 +199,9 @@ off). The backup, prune and map services run at low
 priority (``Nice``, ``CPUWeight``, ``IOWeight``) so the world's start wins
 when they overlap.
 
-``minecraftctl world register <world>`` enables a world's three timers;
-``world create`` does the same for a new world. Neither enables or starts
+``minecraftctl world register <world>`` enables the world backup timer
+and, on legacy hosts, three map timers. ``world create`` does the same
+for a new world by default. Neither enables or starts
 ``minecraft@<world>``.
 
 Helper Scripts
@@ -228,8 +241,8 @@ Helper Scripts
 
 Usage
 -----
-- The base AMI needs a presigned URL into the ``minecraft-server-host-artifacts`` S3
-  bucket for the pinned unmined-cli build (version/hash come from
+- Export ``ARTIFACTS_BUCKET`` with your private S3 artifact bucket name.
+  The base AMI needs a presigned URL for the pinned unmined-cli build (version/hash come from
   ``unmined.auto.pkrvars.hcl``, kept current by the
   ``unmined-update`` GitHub Actions workflow — see
   ``docs/github-actions.md``). The build instance has no AWS credentials of
@@ -260,7 +273,7 @@ Usage
   runs ``create-world.sh``.
 - Manage worlds on the instance with ``minecraftctl`` (``world list``,
   ``world create``, ``world start``, ...).
-- Maps are served by Caddy from ``/var/www/map`` on the server's domain.
+- When local serving is enabled, Caddy serves maps from ``/var/www/map`` on the server's domain.
 - unmined-cli's own help output (per module/verb, plus its README) is
   mirrored at ``docs/unmined-cli/``, refreshed whenever the pin changes.
 

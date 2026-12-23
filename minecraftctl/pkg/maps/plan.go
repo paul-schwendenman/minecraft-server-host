@@ -168,9 +168,7 @@ func decideMap(in planInput) (MapPlan, error) {
 	case in.regionErr != nil:
 		p.Action = ActionFull
 		p.Reason = fmt.Sprintf("can't check region files (%v)", in.regionErr)
-	case in.manifest.LastRenderedEpoch <= in.regionMtime:
-		// The render start time is stored, so a region saved during the
-		// last render counts as changed
+	case in.manifest.regionCutoff() <= in.regionMtime:
 		p.Action = ActionFull
 		p.Reason = fmt.Sprintf("%d region file(s) changed since last render", in.changedRegions)
 	}
@@ -328,7 +326,7 @@ func planMap(mapDef config.MapDefinition, defaults config.MapDefaults, worldDir,
 	// goes by the region files it draws instead
 	var since int64
 	if manifest != nil {
-		since = manifest.LastRenderedEpoch
+		since = manifest.regionCutoff()
 	}
 	var regionMtime int64
 	var changedRegions int

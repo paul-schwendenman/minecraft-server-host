@@ -1,6 +1,7 @@
 [Unit]
 Description=Minecraft Server %i
-After=network-online.target
+After=network-online.target minecraft-idle.service
+Conflicts=minecraft-idle.service
 Wants=network-online.target
 # stdin comes from minecraft@%i.socket (a FIFO); see StandardInput= below.
 Requires=minecraft@%i.socket

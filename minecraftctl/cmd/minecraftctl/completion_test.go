@@ -14,7 +14,8 @@ import (
 // fileCompletionAllowlist lists commands that intentionally fall back to
 // the shell's file completion, with the reason
 var fileCompletionAllowlist = map[string]string{
-	"minecraftctl rcon exec": "takes a path to a file of RCON commands",
+	"minecraftctl map publish-plan": "takes a path to the rendered output directory",
+	"minecraftctl rcon exec":        "takes a path to a file of RCON commands",
 }
 
 // setupCompletionTestConfig points worlds_dir and jars_dir at temp dirs

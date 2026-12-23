@@ -108,3 +108,25 @@ variable "route53_dns_name" {
   type        = string
   default     = ""
 }
+
+variable "map_build_mode" {
+  description = "Host map policy. Null preserves periodic timers during migration. Offbox requires a separately provisioned publisher."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.map_build_mode == null ? true : contains(["offbox", "shutdown", "disabled"], var.map_build_mode)
+    error_message = "Select offbox, shutdown or disabled."
+  }
+}
+
+variable "serve_local_maps" {
+  description = "Serve shutdown maps directly from the game host with Caddy."
+  type        = bool
+  default     = false
+}
+
+variable "upload_shutdown_maps" {
+  description = "Upload maps to the configured bucket after a successful local shutdown build."
+  type        = bool
+  default     = false
+}

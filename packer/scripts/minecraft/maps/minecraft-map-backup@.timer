@@ -1,4 +1,5 @@
 [Unit]
+ConditionPathExists=!/etc/minecraft-maps.env
 Description=Periodic map backup for world %i
 
 [Timer]

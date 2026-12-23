@@ -95,6 +95,8 @@ wrap_script() {
         -e "s|/run/minecraft-console.lock|${TEST_TEMP_DIR}/run/minecraft-console.lock|g" \
         -e "s|/run/minecraft/|${TEST_TEMP_DIR}/run/minecraft/|g" \
         -e "s|/run/minecraft-world-tag|${TEST_TEMP_DIR}/run/minecraft-world-tag|g" \
+        -e "s|/etc/minecraft-maps.env|${TEST_TEMP_DIR}/etc/minecraft-maps.env|g" \
+        -e "s|/var/www/map|${TEST_TEMP_DIR}/var/www/map|g" \
         -e "s|/etc/minecraft.env|${MINECRAFT_ENV}|g" \
         -e "s|/opt/minecraft|${TEST_TEMP_DIR}/opt/minecraft|g" \
         "$script_path" > "$wrapped_script"

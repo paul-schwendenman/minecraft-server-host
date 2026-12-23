@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/AlecAivazis/survey/v2"
 	"github.com/paul/minecraftctl/internal/commands"
@@ -118,35 +119,7 @@ or taking the build lock.`,
 			return fmt.Errorf("no worlds found matching patterns")
 		}
 
-		if dryRun {
-			return printBuildPlans(cmd.OutOrStdout(), worldNames, maps.BuildOptions{
-				MapName:    mapName,
-				Force:      force,
-				RangesOnly: rangesOnly,
-				Schedule:   schedule,
-			})
-		}
-
-		if len(worldNames) == 1 && !parallel {
-			// Single world, process directly
-			builder := maps.NewBuilder()
-			opts := maps.BuildOptions{
-				WorldName:   worldNames[0],
-				MapName:     mapName,
-				Force:       force,
-				RangesOnly:  rangesOnly,
-				LockFile:    lockFile,
-				LockTimeout: lockTimeout,
-				NoLock:      noLock,
-				NonBlocking: nonBlocking,
-				LogLevel:    logLevel,
-				Schedule:    schedule,
-			}
-			return builder.Build(opts)
-		}
-
-		// Multiple worlds - batch processing
-		return buildBatch(worldNames, maps.BuildOptions{
+		opts := maps.BuildOptions{
 			MapName:     mapName,
 			Force:       force,
 			RangesOnly:  rangesOnly,
@@ -156,7 +129,26 @@ or taking the build lock.`,
 			NonBlocking: nonBlocking,
 			LogLevel:    logLevel,
 			Schedule:    schedule,
-		}, parallel, maxWorkers)
+		}
+		if cmd.Flags().Changed("snapshot-time") {
+			raw, _ := cmd.Flags().GetString("snapshot-time")
+			start, err := time.Parse(time.RFC3339, raw)
+			if err != nil || start.Unix() <= 0 || start.After(time.Now()) {
+				return fmt.Errorf("expected a past RFC3339 snapshot time, got %q", raw)
+			}
+			if len(worldNames) != 1 || nonBlocking {
+				return fmt.Errorf("--snapshot-time requires one world and cannot use --non-blocking")
+			}
+			opts.SnapshotEpoch = start.Unix()
+		}
+		if dryRun {
+			return printBuildPlans(cmd.OutOrStdout(), worldNames, opts)
+		}
+		if len(worldNames) == 1 && !parallel {
+			opts.WorldName = worldNames[0]
+			return maps.NewBuilder().Build(opts)
+		}
+		return buildBatch(worldNames, opts, parallel, maxWorkers)
 	},
 }
 
@@ -863,6 +855,7 @@ func init() {
 	mapBuildNowCmd.Flags().Bool("parallel", false, "Process multiple worlds in parallel")
 	mapBuildNowCmd.Flags().Int("max-workers", runtime.NumCPU(), "Maximum number of parallel workers")
 	mapBuildNowCmd.Flags().Bool("dry-run", false, "Print what would render and why, without rendering")
+	mapBuildNowCmd.Flags().String("snapshot-time", "", "Restic snapshot start (RFC3339) for one restored world")
 	mapBuildNowCmd.Flags().String("schedule", "", "Trigger that started the build (periodic, daily); unset builds periodic and daily maps")
 	mapBuildNowCmd.Flags().String("log-level", "warning", "uNmINeD log level (verbose, debug, information, warning, error, fatal)")
 

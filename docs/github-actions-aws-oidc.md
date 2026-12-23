@@ -42,12 +42,12 @@ export GITHUB_REPO="YOUR_ORG/YOUR_REPO"
 
 # Test environment
 export TEST_LAMBDA_PREFIX="minecraft-test"        # Lambda functions: ${TEST_LAMBDA_PREFIX}-control, etc.
-export TEST_S3_BUCKET="minecraft-test-webapp"     # S3 bucket for webapp
+export TEST_S3_BUCKET="YOUR_TEST_WEBAPP_BUCKET"     # S3 bucket for webapp
 export TEST_CLOUDFRONT_DISTRIBUTION_ID="YOUR_TEST_DISTRIBUTION_ID"
 
 # Prod environment (set when ready)
 # export PROD_LAMBDA_PREFIX="minecraft-prod"
-# export PROD_S3_BUCKET="minecraft-prod-webapp"
+# export PROD_S3_BUCKET="YOUR_PROD_WEBAPP_BUCKET"
 # export PROD_CLOUDFRONT_DISTRIBUTION_ID="YOUR_PROD_DISTRIBUTION_ID"
 ```
 
@@ -196,7 +196,7 @@ When you set up the production environment, set the prod distribution ID and add
 
 ```bash
 export PROD_LAMBDA_PREFIX="minecraft-prod"
-export PROD_S3_BUCKET="minecraft-prod-webapp"
+export PROD_S3_BUCKET="YOUR_PROD_WEBAPP_BUCKET"
 export PROD_CLOUDFRONT_DISTRIBUTION_ID="YOUR_PROD_DISTRIBUTION_ID"
 
 cat << 'EOF' | envsubst | tee prod-deploy-policy.json

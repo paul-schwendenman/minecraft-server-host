@@ -5,7 +5,11 @@ description: Debug the production Minecraft server - control and worlds API endp
 
 # Production Debugging
 
-Debug issues on the production Minecraft server.
+Use the production game hostname from your deployment's `route53_dns_name`
+as `PROD_HOST` and set `SSH_KEY` to your private key path. Confirm the target
+before connecting. The examples assume the web domains `www.$PROD_HOST`
+and `maps.$PROD_HOST`. Check the `webapp_www_url` and `webapp_maps_url`
+outputs in `infra/prod` if your domains differ.
 
 ## Deploying minecraftctl to Prod
 
@@ -14,10 +18,10 @@ Debug issues on the production Minecraft server.
 cd minecraftctl && make build-linux-amd64
 
 # Copy to server (must be running - see below)
-scp -i ~/.ssh/minecraft-packer.pem minecraftctl-linux-amd64 ubuntu@minecraft.paulandsierra.com:/tmp/
+scp -i "${SSH_KEY:?}" minecraftctl-linux-amd64 ubuntu@"${PROD_HOST:?}":/tmp/
 
 # Install on server
-ssh -i ~/.ssh/minecraft-packer.pem ubuntu@minecraft.paulandsierra.com "sudo install -m 755 /tmp/minecraftctl-linux-amd64 /usr/local/bin/minecraftctl"
+ssh -i "${SSH_KEY:?}" ubuntu@"${PROD_HOST:?}" "sudo install -m 755 /tmp/minecraftctl-linux-amd64 /usr/local/bin/minecraftctl"
 ```
 
 ## Hot Updating Scripts with Packer
@@ -29,8 +33,8 @@ cd packer
 
 # Copy all scripts to /tmp/scripts/ on the server
 packer build \
-  -var "test_host=minecraft.paulandsierra.com" \
-  -var "test_private_key=~/.ssh/minecraft-packer.pem" \
+  -var "test_host=${PROD_HOST:?}" \
+  -var "test_private_key=${SSH_KEY:?}" \
   ssh.pkr.hcl
 ```
 
@@ -49,16 +53,16 @@ This is useful for:
 
 The EC2 server may be stopped. Before SSH:
 
-1. **Check status:** `curl -s https://www.minecraft.paulandsierra.com/api/status`
-2. **Start if needed (ask the user first):** `curl -s -X POST https://www.minecraft.paulandsierra.com/api/start`
-3. **Sync DNS:** `curl -s -X POST https://www.minecraft.paulandsierra.com/api/syncdns`
+1. **Check status:** `curl -s "https://www.${PROD_HOST:?}/api/status"`
+2. **Start if needed (ask the user first):** `curl -s -X POST "https://www.${PROD_HOST:?}/api/start"`
+3. **Sync DNS:** `curl -s -X POST "https://www.${PROD_HOST:?}/api/syncdns"`
 4. **Wait for running state** before SSH
 
 The firewall allows SSH from specific IPs only. If blocked, user must update Terraform.
 
 ## Control API
 
-Base URL: `https://www.minecraft.paulandsierra.com/api/`
+Base URL: `https://www.$PROD_HOST/api/`
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
@@ -71,7 +75,7 @@ Base URL: `https://www.minecraft.paulandsierra.com/api/`
 
 ## Worlds API
 
-Base URL: `https://maps.minecraft.paulandsierra.com/api/`
+Base URL: `https://maps.$PROD_HOST/api/`
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
@@ -83,7 +87,7 @@ Base URL: `https://maps.minecraft.paulandsierra.com/api/`
 
 ```bash
 # SSH into prod (after server started)
-ssh -i ~/.ssh/minecraft-packer.pem ubuntu@minecraft.paulandsierra.com
+ssh -i "${SSH_KEY:?}" ubuntu@"${PROD_HOST:?}"
 
 # World info (needs sudo for level.dat access)
 sudo minecraftctl world info <world>
@@ -103,8 +107,8 @@ sudo journalctl -u minecraft-map-backup@<world> -n 50 --no-pager
 
 ## S3/CloudFront Structure
 
-Maps bucket: `minecraft-prod-maps`
-CloudFront: `maps.minecraft.paulandsierra.com`
+Maps bucket: `terraform -chdir=infra/prod output -raw map_bucket_name`
+CloudFront: `maps.$PROD_HOST`
 
 ```
 maps/

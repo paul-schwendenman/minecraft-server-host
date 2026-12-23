@@ -72,10 +72,15 @@ delete its `install_*.sh` once Packer uses `setup` for it.
 | `service` (`minecraft@.service`, `minecraft.env`) | on | on |
 | `autoshutdown` | on, `idle-action=stop` | on, `idle-action=poweroff` |
 | `backup` | off unless `--backup-repo` given | on (S3) |
-| `maps` | off | on |
+| `maps` | `disabled`, opt into `shutdown` | Terraform selects the mode, targeting `offbox` |
 | `dyndns`, `health`, `ebs` | not available | on |
 
 Flags: `--profile`, `--only <components>`, `--skip <components>`, `--yes`.
+
+See the [map builder plan](offbox-map-builder.md). Standalone installations can use
+`--map-build-mode shutdown` with local uNmINeD and no AWS dependencies.
+Caddy is opt-in for local serving. The shared AWS image includes both tools
+with services disabled until configured.
 
 ### 4. Idle action: `poweroff` or `stop`
 
@@ -146,6 +151,6 @@ Not part of v1.
    `minecraft.env`).
 5. [ ] Test end to end on a fresh Ubuntu VM (multipass or a throwaway EC2
    instance). Write a "Run it yourself" section in `minecraftctl/README.md`.
-6. [ ] Port the AWS-only components (`maps`, `dyndns`, `health`, `ebs`), then
+6. [ ] Port local map support and the AWS components (S3 upload, `dyndns`, `health`, `ebs`), then
    delete the remaining `install_*.sh` scripts and their bats tests.
 7. [ ] Later: wake on join.

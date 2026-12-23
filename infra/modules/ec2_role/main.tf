@@ -29,6 +29,12 @@ resource "aws_iam_role_policy" "minecraft_ec2_policy" {
         ]
       },
       {
+        Sid      = "ReadMapIndex",
+        Effect   = "Allow",
+        Action   = ["s3:GetObject"],
+        Resource = "arn:aws:s3:::${var.map_bucket}/maps/world_manifest.json"
+      },
+      {
         Sid    = "Backups",
         Effect = "Allow",
         Action = ["s3:PutObject", "s3:GetObject", "s3:DeleteObject", "s3:ListBucket"],

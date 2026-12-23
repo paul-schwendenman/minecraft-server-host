@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"os/user"
@@ -314,5 +315,62 @@ func TestPing(t *testing.T) {
 	err = c.Ping(100 * time.Millisecond)
 	if err == nil || !strings.Contains(err.Error(), "timed out") {
 		t.Errorf("Ping() = %v, want a timeout", err)
+	}
+}
+
+func TestPruneGrouping(t *testing.T) {
+	for _, dryRun := range []bool{true, false} {
+		args := pruneArgs(dryRun)
+		if i := slices.Index(args, "--group-by"); i < 0 || i+1 >= len(args) || args[i+1] != "host,tags" {
+			t.Fatalf("expected retention by host and world tag: %v", args)
+		}
+	}
+}
+
+// Exercise restic's real grouping rules without contacting a remote repository.
+func TestRetentionAcrossMapConfigChange(t *testing.T) {
+	if _, err := exec.LookPath("restic"); err != nil {
+		t.Skip("restic unavailable")
+	}
+	dir := t.TempDir()
+	c := Config{Repository: filepath.Join(dir, "repo"), Password: "local-test-only"}
+	t.Setenv("RESTIC_CACHE_DIR", filepath.Join(dir, "cache"))
+	invoke := func(args ...string) []byte {
+		t.Helper()
+		cmd := c.command(nil, args...)
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("restic %v: %v: %s", args, err, stderr.String())
+		}
+		return out
+	}
+	invoke("init")
+	world := filepath.Join(dir, "world")
+	if err := os.Mkdir(world, 0755); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(dir, "map-config.yml")
+	if err := os.WriteFile(config, []byte("maps: []"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	args := backupArgs(world, "survival")
+	invoke(append(args, "--time", "2025-01-01 01:00:00")...)
+	invoke(append(args, config, "--time", "2025-01-01 02:00:00")...)
+	out := invoke(append(pruneArgs(true), "--json")...)
+	// Restic may keep the oldest snapshot until enough daily, weekly and
+	// monthly periods exist. Both layouts must still share one policy.
+	var groups []struct {
+		Host         string
+		Tags         []string
+		Keep, Remove []json.RawMessage
+	}
+	if err := json.Unmarshal(out, &groups); err != nil || len(groups) != 1 {
+		t.Fatalf("expected one retention group: %s", out)
+	}
+	group := groups[0]
+	if group.Host != Host || !slices.Equal(group.Tags, []string{"survival"}) || len(group.Keep)+len(group.Remove) != 2 {
+		t.Fatalf("expected both snapshots under the same host and world tag: %s", out)
 	}
 }

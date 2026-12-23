@@ -311,3 +311,24 @@ func TestFailed(t *testing.T) {
 		}
 	}
 }
+
+func TestMapModes(t *testing.T) {
+	for _, mode := range []string{"disabled", "offbox", "shutdown"} {
+		t.Setenv("MC_MAP_BUILD_MODE", mode)
+		f := newFakeServer(t)
+		f.unitStates["minecraft-map-build@alpha.timer"] = "disabled"
+		env := f.env(t)
+		env.UnminedPath = filepath.Join(t.TempDir(), "missing")
+		results := Run(env)
+		assertStatus(t, results, "timers alpha", Pass)
+		if mode == "shutdown" {
+			assertStatus(t, results, "unmined", Fail)
+		} else {
+			for _, result := range results {
+				if result.Name == "unmined" {
+					t.Errorf("%s checked renderer: %+v", mode, result)
+				}
+			}
+		}
+	}
+}

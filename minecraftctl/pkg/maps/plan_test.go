@@ -536,6 +536,7 @@ func TestBuildManifestsKeepsBuildState(t *testing.T) {
 	before := readTestManifest(t, ow)
 	// A crop is build state too: losing it would force a full render of a
 	// cropped map on every build
+	before.SnapshotEpoch = 1234
 	before.Crop = "b((0,0),(512,512))"
 	data, _ := json.Marshal(before)
 	if err := os.WriteFile(filepath.Join(ow, "manifest.json"), data, 0644); err != nil {
@@ -552,7 +553,7 @@ func TestBuildManifestsKeepsBuildState(t *testing.T) {
 	_ = mb.BuildManifests("w", ManifestOptions{})
 
 	m := readTestManifest(t, ow)
-	if m.LastRenderedEpoch != before.LastRenderedEpoch || len(m.RangeHashes) != len(before.RangeHashes) || m.Crop != before.Crop {
+	if m.LastRenderedEpoch != before.LastRenderedEpoch || len(m.RangeHashes) != len(before.RangeHashes) || m.Crop != before.Crop || m.SnapshotEpoch != before.SnapshotEpoch {
 		t.Errorf("manifest lost build state: %+v", m)
 	}
 	if m.Path != "w/overworld" {
@@ -698,5 +699,34 @@ func TestBuildMapFormatChangeBaseFailureKeepsFullRebuild(t *testing.T) {
 	}
 	if len(plans) != 1 || plans[0].Action != ActionFull || !plans[0].FormatChanged {
 		t.Errorf("next plan = %+v, want a full build with formatChanged", plans)
+	}
+}
+
+func TestSnapshotCutoffBeforeRender(t *testing.T) {
+	defaults := config.MapDefaults{ImageFormat: "webp", ChunkProcessors: 1}
+	def := config.MapDefinition{Name: "overworld", Dimension: "overworld", Ranges: []config.MapRange{{Name: "spawn", Radius: 10}}}
+	b, world, output := rangesFixture(t, def, defaults)
+	f := &recordingUnmined{}
+	f.install(t)
+	snapshot := time.Now().Add(-time.Hour)
+	opts := BuildOptions{WorldName: "w", Force: true, SnapshotEpoch: snapshot.Unix()}
+	if err := b.buildMap(def, defaults, world, output, opts); err != nil {
+		t.Fatal(err)
+	}
+	m := readTestManifest(t, filepath.Join(output, "overworld"))
+	if m.SnapshotEpoch != snapshot.Unix() || m.LastRenderedEpoch <= m.SnapshotEpoch {
+		t.Fatalf("bad timestamps %+v", m)
+	}
+	region := filepath.Join(world, "region", "r.0.0.mca")
+	writeFile(t, region, 1)
+	for _, d := range []time.Duration{-time.Second, 0, time.Minute} {
+		at := snapshot.Add(d)
+		if err := os.Chtimes(region, at, at); err != nil {
+			t.Fatal(err)
+		}
+		p, err := planMap(def, defaults, world, output, BuildOptions{})
+		if err != nil || (p.Action == ActionFull) != (d >= 0) {
+			t.Errorf("offset %s: %+v, %v", d, p, err)
+		}
 	}
 }

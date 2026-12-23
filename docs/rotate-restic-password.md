@@ -1,7 +1,7 @@
 # Rotating the restic backup password
 
 The `restic_password` Terraform variable is the encryption password for the world
-backup repository (`s3:s3.us-east-2.amazonaws.com/minecraft-<env>-backups`). On a
+backup repository. On a
 new data volume, user_data (`infra/modules/mc_stack/main.tf`) writes it to
 `/etc/minecraft.env`; it's read by `minecraftctl backup ...`.
 
@@ -16,9 +16,8 @@ adds and removes slots. Nothing is re-encrypted.
 
 > **Needs a minecraftctl newer than v0.10.0.** Up to v0.10.0 it replaces the
 > `/etc/minecraft.env` symlink with a plain file, so the next instance gets the old
-> password back. v0.10.1 has the fix, but it isn't verified on test yet (see
-> [todo.md](todo.md)); until then, use the manual steps on prod. Check the server's
-> version with `minecraftctl --version`.
+> password back. Check `minecraftctl --version` and verify rotation on a test
+> repository before using it in production. Use the manual steps for older versions.
 
 With the instance running, the command does the repo and env-file part:
 
@@ -51,11 +50,11 @@ want to rotate from a laptop with the instance stopped).
 
 ## Steps
 
-Replace `prod` with `test` for the test environment.
+Set `BACKUP_BUCKET` to the backup bucket for the environment you intend to rotate. Adjust the region if needed.
 
 ```bash
 export AWS_REGION=us-east-2
-export RESTIC_REPOSITORY=s3:s3.us-east-2.amazonaws.com/minecraft-prod-backups
+export RESTIC_REPOSITORY="s3:s3.${AWS_REGION}.amazonaws.com/${BACKUP_BUCKET:?Set the backup bucket name}"
 
 # Generate the new password into a private file (keeps it out of shell history)
 umask 077
